@@ -12,6 +12,7 @@ description: "扫描关键业务方法中的关键外部接口，并为方法入
 ## 只负责什么
 
 - 沿内部 helper 继续向下追踪，识别真正发起外部 HTTP/RPC/SDK 请求的函数、adapter 或 client 调用点及其业务影响。
+- 为每个真实出站调用点给出 `real_call_expr` 和建议 `patch_target`，让后续 UT mock 位置可以和日志补点位置一一对应。
 - 识别目标方法入参里的核心业务实体，并设计方法入口实体快照日志。
 - 识别核心实体在方法内的关键状态变更点，并设计变更前/变更后快照日志。
 - 设计 `[API_TRACE]` 的日志事件、字段和补点位置。
@@ -43,6 +44,8 @@ description: "扫描关键业务方法中的关键外部接口，并为方法入
 - `api_name`
 - `event`
 - `request_id`（如果调用链里天然存在）
+- `real_call_expr`：真实出站调用表达式，例如 `requests.post(...)`、`client.create_backup(...)`
+- `patch_target`：建议 mock patch 路径，按“被测代码运行时实际查找该符号的模块路径”书写，例如 `app.clients.backup_client.requests.post`
 
 ## 读取输入
 
@@ -76,6 +79,23 @@ description: "扫描关键业务方法中的关键外部接口，并为方法入
 6. `日志字段定义`
 7. `日志检索与回传要求`
 8. `仅新增日志、不改业务逻辑的声明`
+
+## 真实外部调用点输出要求
+
+对每个外部接口补点，额外输出一行“真实调用 -> 建议 patch target”的映射表，字段至少包括：
+
+- `api_name`
+- `real_call_module`
+- `real_call_func`
+- `real_call_expr`
+- `patch_target`
+- `为什么这里是最靠近真实出站的补点/patch 位置`
+
+确定 `patch_target` 时，按 Python mock 规则优先 patch“被测代码实际查找符号的模块路径”，而不是盲目 patch 函数定义所在原始模块：
+
+- 如果代码里是 `import requests` 后调用 `requests.post(...)`，优先 patch `当前 adapter 模块.requests.post`。
+- 如果代码里是 `from app.clients.backup import create_backup` 后直接调用 `create_backup(...)`，优先 patch `当前 adapter 模块.create_backup`。
+- 如果代码里是 `client = BackupClient(); client.create_backup(...)`，优先 patch `BackupClient.create_backup` 在当前运行时解析到的类/实例方法路径，并在输出中解释依据。
 
 ## 日志模板
 
@@ -155,6 +175,8 @@ logger.info(
         "request": request_payload,
         "real_call_module": "<module_path>",
         "real_call_func": "<function_name>",
+        "real_call_expr": "<call_expression>",
+        "patch_target": "<runtime_lookup_patch_target>",
     },
 )
 ```
@@ -173,6 +195,8 @@ logger.info(
         "response": response_payload,
         "real_call_module": "<module_path>",
         "real_call_func": "<function_name>",
+        "real_call_expr": "<call_expression>",
+        "patch_target": "<runtime_lookup_patch_target>",
     },
 )
 ```
@@ -192,6 +216,8 @@ logger.exception(
         "error_message": str(exc),
         "real_call_module": "<module_path>",
         "real_call_func": "<function_name>",
+        "real_call_expr": "<call_expression>",
+        "patch_target": "<runtime_lookup_patch_target>",
     },
 )
 ```

@@ -10,7 +10,7 @@
 2. `external-api-trace-planner`
 3. 用户去真实环境跑任务并回传日志
 4. `real-sample-to-fixture`
-5. `real-biz-test-generator`
+5. `real-biz-test-generator`（先输出场景树/SFMEA/测试用例矩阵，再生成测试代码）
 6. `test-asset-recorder`
 
 ### 场景 B：你已经有真实日志
@@ -40,7 +40,7 @@
 
 ### `real-biz-test-orchestrator`
 
-用来总控流程，判断当前在哪个阶段、下一步该做什么；如果下一步输入已经足够，应该直接打开对应子 skill 继续执行，而不是只让用户手动切换。
+用来总控流程，判断当前在哪个阶段、下一步该做什么；如果下一步输入已经足够，应该直接打开对应子 skill 继续执行，而不是只让用户手动切换。对复杂关键方法，要求先有场景树、SFMEA、错误码/异常输出表，再基于场景树导出测试用例。
 
 ### `external-api-trace-planner`
 
@@ -49,14 +49,15 @@
 ### `real-sample-to-fixture`
 
 用来把真实环境日志里的方法入口实体快照、真实外部接口请求响应、DB/Redis 状态，保留原始业务字段并仅归一化动态值后变成 fixture 和样本资产。
+如果已有场景树或测试用例矩阵，每份 fixture 还要绑定 `场景树路径 / 叶子节点 / 用例ID / patch_target`。
 
 ### `real-biz-test-generator`
 
-用来生成最终测试代码，强约束 DB 走 `DbBaseTestCase`，Redis 走 `fakeredis`，并且必须断言入参核心实体的状态迁移和关键字段变化。
+用来先输出场景树、SFMEA、错误码/异常输出表，再从场景树根到叶路径导出测试用例矩阵并生成最终测试代码；强约束 DB 走 `DbBaseTestCase`，Redis 走 `fakeredis`，并且必须断言入参核心实体的状态迁移和关键字段变化。
 
 ### `test-asset-recorder`
 
-用来把前面所有分析、样本、场景、测试沉淀到用户指定目录。
+用来把前面所有分析、场景树、SFMEA、错误码映射、样本、测试用例矩阵、测试代码沉淀到用户指定目录。
 
 ---
 
@@ -71,6 +72,7 @@
 参考测试是 `tests.api_ut.app.services.backup.test_backup_prepare.TestBackupPrepare`。
 数据库优先使用 `DbBaseTestCase`，Redis 使用项目现有 `fakeredis`。
 方法签名是 `backup_prepare(task: Task)`，`task` 是核心入参实体，请把 `task` 入口快照和关键字段变更前后快照也纳入 `[API_TRACE]`。
+请对这个复杂关键方法先输出场景树，场景树必须区分实体、检验条件、动作，重点展开异常分支，并补 SFMEA 和错误码/异常输出表；然后基于场景树根到叶路径生成测试用例矩阵。
 请自动接力执行后续子 skill；只有必须等我去真实环境跑任务并回传日志时才暂停。
 ```
 
@@ -99,13 +101,14 @@
 请基于以下 fixture、依赖策略和参考测试风格，
 为 `app.services.backup.backup.backup_prepare` 生成真实业务测试代码。
 方法签名是 `backup_prepare(task: Task)`，fixture 里应包含 `task` 初始态和期望终态。
+请先按“实体=矩形、检验条件=菱形、动作=箭头文本”的语义输出场景树，不要画成普通流程图；优先展开异常分支，补 SFMEA 和错误码/异常输出表，再基于场景树根到叶路径导出测试用例矩阵。
 要求 DB 使用 `DbBaseTestCase`，Redis 使用 `fakeredis`，外部接口 patch 必须打在真实出站调用模块/函数上而不是主函数 helper wrapper 上，重点断言结果载荷、`task` 状态迁移与关键字段变化、DB 状态、Redis 状态和关键派生值。
 ```
 
 ### 5. 调资产沉淀 SKILL
 
 ```text
-请将当前方法分析、依赖分层、日志补点方案、样本说明、fixture 设计、场景矩阵、风险清单和测试代码，
+请将当前方法分析、依赖分层、日志补点方案、场景树、场景树节点说明、SFMEA、错误码映射、样本说明、fixture 设计、测试用例矩阵、风险清单和测试代码，
 沉淀到目录 `<asset_root>` 下，并给出建议文件清单。
 ```
 
