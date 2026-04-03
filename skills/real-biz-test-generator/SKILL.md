@@ -1,6 +1,6 @@
 ---
 name: real-biz-test-generator
-description: "基于目标方法分析结果、依赖策略和真实 fixture 生成贴近线上行为的真实业务测试代码。用于用户已经完成方法分析并拿到 fixture 或稳定样本、希望生成可运行测试、且要求数据库优先使用 `DbBaseTestCase`、Redis 优先使用项目现有 `fakeredis` 时。重点覆盖结果载荷、DB 状态、Redis 状态和关键派生值断言。"
+description: "基于目标方法分析结果、依赖策略、方法入口核心实体 fixture 和真实外部依赖 fixture 生成贴近线上行为的真实业务测试代码。用于用户已经完成方法分析并拿到 fixture 或稳定样本、希望生成可运行测试、且要求数据库优先使用 `DbBaseTestCase`、Redis 优先使用项目现有 `fakeredis` 时。重点覆盖结果载荷、入参核心实体状态迁移、DB 状态、Redis 状态和关键派生值断言。"
 ---
 
 # Real Biz Test Generator
@@ -28,8 +28,9 @@ description: "基于目标方法分析结果、依赖策略和真实 fixture 生
 - 让数据库优先走 `tests.util.base.DbBaseTestCase`。
 - 让 Redis 优先走项目现有 `fakeredis`，并优先复用 `set_fake_redis()`、`reset_fake_redis()`。
 - 让外部依赖优先基于真实样本做 patch。
-- 让 patch 优先打在调用点模块。
+- 让 patch 优先打在“真正发起外部请求的模块/函数”上，而不是只打在业务主函数调用内部 helper 的上一层 wrapper；patch 位置应尽量和 `[API_TRACE] before_call/after_call/call_exception` 的真实调用点一致，这样 mock 才能覆盖真实请求路径并尽量让 API UT 走到每一行业务代码。
 - 区分基线 patch 与场景 patch。
+- 如果目标方法围绕入参核心实体推进状态，例如 `backup_prepare(task: Task)` 操作 `task`，就必须在 Arrange 阶段用 fixture 构造 `task` 初始态，并在 Act 后断言 `task` 关键字段、状态迁移、派生字段和持久化结果。
 - 让成功场景也做细粒度断言，不只断言返回成功。
 - 让动态值被冻结、替换或归一化，避免脆弱断言。
 
@@ -46,6 +47,7 @@ description: "基于目标方法分析结果、依赖策略和真实 fixture 生
 优先收集这些输入：
 
 - 目标方法全路径和源码。
+- 方法签名、核心入参实体名称/类型，以及该实体的 fixture 初始态和期望终态。
 - 参考测试风格或参考测试文件。
 - fixture 或真实样本摘要。
 - 依赖分层结果。
@@ -56,10 +58,11 @@ description: "基于目标方法分析结果、依赖策略和真实 fixture 生
 ## 执行步骤
 
 1. 确认场景矩阵，至少覆盖主成功、典型失败、外部接口异常、返回边界、状态流转，以及适用时的幂等/重入场景。
-2. 确认 DB / Redis 执行策略，包括初始化方式和最终状态断言方式。
-3. 确认 patch 策略，区分哪些属于基线 patch、哪些属于场景 patch，并验证 patch 位置是否在调用点模块。
-4. 生成贴近现有风格的测试代码，保持 Arrange / Act / Assert 清晰。
-5. 补充断言重点、fixture 使用方式和未覆盖风险说明。
+2. 确认核心入参实体构造策略，包括实体初始态从哪个 fixture 来、哪些字段需要在调用后断言、是否需要 reload/refresh。
+3. 确认 DB / Redis 执行策略，包括初始化方式和最终状态断言方式。
+4. 确认 patch 策略，区分哪些属于基线 patch、哪些属于场景 patch，并验证 patch 位置是否落在真实外部调用模块/函数，而不是停留在主流程函数的内部 helper wrapper。
+5. 生成贴近现有风格的测试代码，保持 Arrange / Act / Assert 清晰。
+6. 补充断言重点、fixture 使用方式和未覆盖风险说明。
 
 ## 输出格式
 
@@ -76,6 +79,7 @@ description: "基于目标方法分析结果、依赖策略和真实 fixture 生
 优先覆盖这些内容：
 
 - 结果载荷断言
+- 入参核心实体状态迁移断言；例如 `task.status`、`task.step`、关键业务字段、错误原因字段、派生标识字段
 - DB 状态断言
 - Redis 状态断言
 - 关键派生值断言

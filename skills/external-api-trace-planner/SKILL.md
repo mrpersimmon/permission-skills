@@ -1,17 +1,19 @@
 ---
 name: external-api-trace-planner
-description: "扫描关键业务方法中的关键外部接口并设计 `[API_TRACE] + task_id` 日志补点方案。用于用户还没有真实日志、需要先定位外部调用、准备真实环境采样、或只允许通过“新增日志而不改业务逻辑”的方式补点时。只负责补点规划和安全改法，不负责 fixture 提取或测试代码生成。"
+description: "扫描关键业务方法中的关键外部接口，并为方法入口关键实体、核心状态变更点、真正发起外部 HTTP/RPC/SDK 请求的调用点设计 `[API_TRACE] + task_id` 日志补点方案。用于用户还没有真实日志、需要先定位真实外部调用位置和入参实体快照、准备真实环境采样、或只允许通过“新增日志而不改业务逻辑”的方式补点时。只负责补点规划和安全改法，不负责 fixture 提取或测试代码生成。"
 ---
 
 # External API Trace Planner
 
 ## 目标
 
-识别关键外部接口，设计最小化、可检索、可回传的日志补点方案，让用户在真实环境尽量跑一次任务就能拿到后续固化样本所需的证据。
+识别方法入口关键实体、关键状态变更点和真正发起外部 HTTP/RPC/SDK 请求的调用点，设计最小化、可检索、可回传的日志补点方案，让用户在真实环境尽量跑一次任务就能拿到后续固化样本和 mock 外部接口所需的真实请求/响应证据。
 
 ## 只负责什么
 
-- 识别关键外部调用点及其业务影响。
+- 沿内部 helper 继续向下追踪，识别真正发起外部 HTTP/RPC/SDK 请求的函数、adapter 或 client 调用点及其业务影响。
+- 识别目标方法入参里的核心业务实体，并设计方法入口实体快照日志。
+- 识别核心实体在方法内的关键状态变更点，并设计变更前/变更后快照日志。
 - 设计 `[API_TRACE]` 的日志事件、字段和补点位置。
 - 说明用户如何按 `[API_TRACE] + task_id` 回传日志。
 - 在需要时给出“只新增日志”的补丁建议或伪代码。
@@ -28,8 +30,11 @@ description: "扫描关键业务方法中的关键外部接口并设计 `[API_TR
 - 让所有特殊日志统一带 `[API_TRACE]`。
 - 让所有特殊日志至少带 `task_id`。
 - 让字段命名稳定、结构化、可检索。
-- 让敏感字段在日志里先脱敏再输出。
+- 为了后续按真实日志生成 UT mock，默认保留原始 request/response 字段值，不做脱敏处理。
+- 让方法入口至少补一条 `input_entity_snapshot`，记录核心入参实体的稳定主键、状态字段、关键业务字段，以及本方法会读取/改写的字段。
+- 让核心状态变更点优先补 `entity_before_change` 和 `entity_after_change`，用于后续验证“入参实体初始态 -> 方法执行后终态”的真实迁移。
 - 让每个关键接口优先覆盖三类事件：`before_call`、`after_call`、`call_exception`。
+- 让 `before_call` / `after_call` / `call_exception` 尽量加在“真正调用第三方 SDK、HTTP client、RPC client、消息发送 client”的函数内部或最近一层 adapter 中，而不是只包在业务主函数调用内部 helper 的前后；如果主函数调用的是项目内部方法，必须继续向下追到真实出站调用位置。
 
 推荐同时带上这些字段：
 
@@ -44,17 +49,18 @@ description: "扫描关键业务方法中的关键外部接口并设计 `[API_TR
 优先读取这些输入：
 
 - 目标方法全路径和源码。
+- 方法签名、入参对象类型、核心入参实体字段语义，以及哪些字段会被当前方法读取/改写；例如 `backup_prepare(task: Task)` 里的 `task.id`、`task.status`、资源标识、租户字段、调度字段等。
 - 直接依赖或调用点源码。
 - 任务主键字段，例如 `task_id`。
-- 项目当前日志风格、logger 用法和脱敏要求。
+- 项目当前日志风格和 logger 用法。
 - 已知外部接口、SDK、RPC、HTTP、消息投递、第三方客户端信息。
 
 ## 执行步骤
 
-1. 沿目标方法调用路径识别所有外部交互边界。
-2. 按“业务影响”和“采样必要性”筛选关键接口，不把低价值噪声调用全部打点。
-3. 为每个关键接口确定最小补点集：调用前、调用后、异常时。
-4. 为每个补点定义稳定字段、脱敏策略和示例值。
+1. 先从方法签名和方法体里识别核心入参实体；如果目标方法主要围绕某个实体执行状态推进，例如 `backup_prepare(task: Task)`，就把 `task` 作为必须打快照的主实体。
+2. 沿目标方法调用链继续展开内部 helper，直到定位真正发起外部请求的 HTTP/RPC/SDK client 调用处，并同时识别关键状态变更点。
+3. 按“业务影响”和“采样必要性”筛选关键接口，不把低价值噪声调用全部打点。
+4. 为方法入口实体快照、状态变更前后快照、真实外部调用前/后/异常这三类补点分别定义事件名、原始字段和示例值。
 5. 说明用户如何在真实环境检索并回传日志。
 6. 明确声明“本次改动仅新增日志，不修改业务逻辑”。
 
@@ -64,14 +70,78 @@ description: "扫描关键业务方法中的关键外部接口并设计 `[API_TR
 
 1. `关键外部接口清单`
 2. `每个接口的业务影响与采样必要性`
-3. `补点位置与事件设计`
-4. `日志字段定义与脱敏要求`
-5. `日志检索与回传要求`
-6. `仅新增日志、不改业务逻辑的声明`
+3. `方法入口关键实体快照方案`
+4. `核心状态变更前后快照方案`
+5. `真实外部调用点定位与补点事件设计`
+6. `日志字段定义`
+7. `日志检索与回传要求`
+8. `仅新增日志、不改业务逻辑的声明`
 
 ## 日志模板
 
 优先使用结构化日志，示例如下：
+
+### 方法入口实体快照
+
+```python
+logger.info(
+    "[API_TRACE] input_entity_snapshot",
+    extra={
+        "task_id": task.id,
+        "method": "backup_prepare",
+        "stage": "method_entry",
+        "event": "input_entity_snapshot",
+        "entity_name": "task",
+        "entity_snapshot": {
+            "id": task.id,
+            "status": task.status,
+            "task_type": task.task_type,
+            "cluster_id": task.cluster_id,
+            "tenant_id": task.tenant_id,
+        },
+    },
+)
+```
+
+### 实体变更前后快照
+
+```python
+logger.info(
+    "[API_TRACE] entity_before_change",
+    extra={
+        "task_id": task.id,
+        "method": "backup_prepare",
+        "stage": "<stage>",
+        "event": "entity_before_change",
+        "entity_name": "task",
+        "entity_snapshot": {
+            "id": task.id,
+            "status": task.status,
+            "step": task.step,
+        },
+    },
+)
+```
+
+```python
+logger.info(
+    "[API_TRACE] entity_after_change",
+    extra={
+        "task_id": task.id,
+        "method": "backup_prepare",
+        "stage": "<stage>",
+        "event": "entity_after_change",
+        "entity_name": "task",
+        "entity_snapshot": {
+            "id": task.id,
+            "status": task.status,
+            "step": task.step,
+        },
+    },
+)
+```
+
+### 外部调用前
 
 ```python
 logger.info(
@@ -82,10 +152,14 @@ logger.info(
         "stage": "<stage>",
         "api_name": "<api_name>",
         "event": "before_call",
-        "request": masked_request,
+        "request": request_payload,
+        "real_call_module": "<module_path>",
+        "real_call_func": "<function_name>",
     },
 )
 ```
+
+### 外部调用后
 
 ```python
 logger.info(
@@ -96,10 +170,14 @@ logger.info(
         "stage": "<stage>",
         "api_name": "<api_name>",
         "event": "after_call",
-        "response": masked_response,
+        "response": response_payload,
+        "real_call_module": "<module_path>",
+        "real_call_func": "<function_name>",
     },
 )
 ```
+
+### 外部调用异常
 
 ```python
 logger.exception(
@@ -112,6 +190,8 @@ logger.exception(
         "event": "call_exception",
         "error_type": type(exc).__name__,
         "error_message": str(exc),
+        "real_call_module": "<module_path>",
+        "real_call_func": "<function_name>",
     },
 )
 ```
@@ -119,5 +199,6 @@ logger.exception(
 ## 收尾要求
 
 - 优先输出最少但足够的补点，不追求“所有调用都打满日志”。
-- 如果缺少关键源码或 `task_id` 线索，先指出无法稳定补点的原因，再给最小补充建议。
+- 如果缺少关键源码、核心入参实体字段语义或 `task_id` 线索，先指出无法稳定补点的原因，再给最小补充建议。
+- 如果当前只能在主流程函数里看到内部 helper 调用，必须继续展开 helper 源码；不要把“wrapper 前后日志”误当成真实外部调用补点。
 - 把后续样本提取的工作明确交给 `real-sample-to-fixture`，不要在当前 skill 中继续展开。
