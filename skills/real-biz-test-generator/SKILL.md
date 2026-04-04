@@ -1,6 +1,6 @@
 ---
 name: real-biz-test-generator
-description: "支持两阶段生成真实业务测试资产：在还没有真实日志/fixture 时，先递归分析入口函数及所有项目内依赖业务代码，输出覆盖内部子函数调用分支且每条路径有结束圆圈的跨函数场景树、SFMEA、错误码表、由场景树导出的测试用例矩阵和真实环境用例执行清单；在用户按用例回传真实日志并固化 fixture 后，再基于“场景树 + 测试用例矩阵 + 方法入口核心实体 fixture + 外部依赖 fixture + patch_target”生成可运行 UT。适合用户要求 DB 优先用 `DbBaseTestCase`、Redis 优先用项目现有 `fakeredis`，并重点断言结果载荷、入参核心实体状态迁移、DB/Redis 状态、派生值和异常错误码。"
+description: "支持两阶段生成真实业务测试资产：在还没有真实日志/fixture 时，先递归分析入口函数及所有项目内依赖业务代码，输出覆盖内部子函数调用分支且每条路径有结束圆圈的跨函数场景树、SFMEA、错误码表、由场景树导出的测试用例矩阵和真实环境用例执行清单；在用户按用例回传真实日志并固化 fixture 后，再基于“场景树 + 测试用例矩阵 + 方法入口核心实体 fixture + 外部依赖 fixture + patch_target”生成可运行 UT；如果用户提供 asset_root，则先从 `context/asset_manifest.json`、`context/latest_handoff.md` 和 manifest 指向资产回读上下文，遇到本轮输入与旧资产冲突时先暂停确认。适合用户要求 DB 优先用 `DbBaseTestCase`、Redis 优先用项目现有 `fakeredis`，并重点断言结果载荷、入参核心实体状态迁移、DB/Redis 状态、派生值和异常错误码。"
 ---
 
 # Real Biz Test Generator
@@ -50,6 +50,9 @@ description: "支持两阶段生成真实业务测试资产：在还没有真实
 - 如果目标方法围绕入参核心实体推进状态，例如 `backup_prepare(task: Task)` 操作 `task`，就必须在 Arrange 阶段用 fixture 构造 `task` 初始态，并在 Act 后先对 ORM 实体执行 `refresh_from_db()`（或项目等价 reload 方法）再断言 `task` 关键字段、状态迁移、派生字段和持久化结果。
 - 让成功场景也做细粒度断言，不只断言返回成功。
 - 让动态值被冻结、替换或归一化，避免脆弱断言。
+- 如果用户提供了 `asset_root`，先回读 `asset_root/context/asset_manifest.json` 和 `asset_root/context/latest_handoff.md`，再按 manifest 指向的场景树、测试用例矩阵、fixture、风险清单等资产文件补齐默认上下文。
+- 如果本轮用户输入和 `asset_root` 中已落盘资产冲突，先明确列出冲突项并暂停让用户确认，不静默覆盖旧资产，也不直接假设某一方正确。
+- 不直接写 `asset_root` 下的资产文件；如果需要沉淀本轮场景树、用例矩阵、测试代码或风险说明，把“建议更新哪些资产文件 + 本轮产物摘要 + 下一跳建议”交给 `test-asset-recorder`。
 
 ## 明确禁止
 
@@ -63,6 +66,7 @@ description: "支持两阶段生成真实业务测试资产：在还没有真实
 
 优先收集这些输入：
 
+- `asset_root` 用户指定资产目录；若已提供，优先读取 `asset_root/context/asset_manifest.json`、`asset_root/context/latest_handoff.md`，再按 manifest 指向路径回读场景树、测试用例矩阵、fixture、风险清单、方法分析和依赖分析文件。
 - 目标方法全路径和源码。
 - 方法签名、核心入参实体名称/类型，以及该实体的 fixture 初始态和期望终态。
 - 需求说明、方法逻辑摘要、已有场景树/SFMEA/错误码表；如果没有现成场景树，先基于源码和 fixture 现构建。
@@ -74,6 +78,13 @@ description: "支持两阶段生成真实业务测试资产：在还没有真实
 - 场景树或测试用例矩阵草案。
 - DB / Redis 模型和使用方式。
 - 用户真实环境执行映射：`用例ID -> task_id -> 日志时间范围`。
+
+## 资产上下文回读与冲突处理
+
+- 如果有 `asset_root/context/asset_manifest.json`，优先把其中登记的 `method_full_name`、`current_stage`、`assets.scenario_tree`、`assets.test_case_matrix`、`assets.fixtures`、`assets.log_patch_plan`、`assets.risks` 作为默认上下文索引。
+- 如果有 `asset_root/context/latest_handoff.md`，优先读取其中的“当前阶段 / 本轮新增/更新文件 / 下一步推荐 skill / 阻塞项”，据此判断本轮应进入前置用例设计模式还是测试生成模式。
+- 如果本轮消息显式给出的目标方法、DB/Redis 约束、参考测试、场景树结论、patch_target、fixture 映射和资产目录旧内容不一致，输出“冲突项 / 用户本轮输入 / 资产旧值 / 建议处理方式”，然后暂停等待用户确认；未确认前不要继续生成新场景树或新测试代码。
+- 如果 manifest 指向的资产文件缺失或与 `latest_handoff.md` 阶段描述不一致，先指出上下文损坏点，再要求用户补跑上游 skill 或修正资产目录。
 
 ## 执行步骤
 
@@ -106,6 +117,7 @@ description: "支持两阶段生成真实业务测试资产：在还没有真实
 4. `真实环境用例执行清单`
 5. `待补点外部调用与实体采样清单`
 6. `未覆盖风险与后续补强建议`
+7. `建议交给 test-asset-recorder 的增量落盘摘要`：当存在 `asset_root` 时，列出建议更新文件类型、下一跳 skill、阻塞项，供 recorder 写入 `context/latest_handoff.md`。
 
 `测试生成模式`至少输出以下几部分：
 
@@ -117,6 +129,7 @@ description: "支持两阶段生成真实业务测试资产：在还没有真实
 6. `fixture 使用方式`
 7. `断言重点说明`
 8. `未覆盖风险与后续补强建议`
+9. `建议交给 test-asset-recorder 的增量落盘摘要`
 
 ## 场景树输出格式
 
@@ -248,3 +261,4 @@ flowchart TD
 - 如果当前处于前置用例设计模式且还没有真实日志/fixture，必须在输出末尾明确说明“下一步应交给 `external-api-trace-planner` 按测试用例矩阵反推日志补点”，不要继续假造最终 UT。
 - 如果项目里已有类似测试风格，优先贴近现有模式，不另起一套陌生风格。
 - 如果后续需要落盘分析、样本、场景和测试资产，把整理工作交给 `test-asset-recorder`。
+- 如果存在 `asset_root`，收尾时必须输出“已回读哪些 context/资产文件、建议 recorder 增量更新哪些文件、`latest_handoff.md` 下一跳应该写什么”；如果存在冲突且尚未确认，先停住不继续产新资产。

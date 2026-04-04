@@ -1,6 +1,6 @@
 ---
 name: real-biz-test-orchestrator
-description: "对单个关键业务方法编排真实业务测试建设流程，强制按“先全量分析入口函数及所有项目内依赖业务代码，再输出跨函数场景树/SFMEA/错误码表，再从场景树导出测试用例矩阵和真实环境执行清单，再按用例反推外部接口补日志，再由用户按用例真实执行并回传日志，再从日志固化 fixture，再生成真实业务测试，最后做资产沉淀”的顺序推进，并在输入已满足时自动打开下一个子 skill。适合用户还没有真实日志、已经有日志但不知道下一步、希望减少手动切换 skill、需要自动路由到 `real-biz-test-generator`、`external-api-trace-planner`、`real-sample-to-fixture`、`test-asset-recorder`。"
+description: "对单个关键业务方法编排真实业务测试建设流程，强制按“先全量分析入口函数及所有项目内依赖业务代码，再输出跨函数场景树/SFMEA/错误码表，再从场景树导出测试用例矩阵和真实环境执行清单，再按用例反推外部接口补日志，再由用户按用例真实执行并回传日志，再从日志固化 fixture，再生成真实业务测试，最后做资产沉淀”的顺序推进，并在输入已满足时自动打开下一个子 skill；如果用户提供 asset_root，则每阶段先转 `test-asset-recorder` 增量落盘并从 `context/asset_manifest.json`、`context/latest_handoff.md` 回读上下文，遇到本轮输入与旧资产冲突时先暂停确认。适合用户还没有真实日志、已经有日志但不知道下一步、希望减少手动切换 skill、需要基于资产目录继续执行、或需要自动路由到 `real-biz-test-generator`、`external-api-trace-planner`、`real-sample-to-fixture`、`test-asset-recorder`。"
 ---
 
 # Real Biz Test Orchestrator
@@ -14,6 +14,7 @@ description: "对单个关键业务方法编排真实业务测试建设流程，
 - 判断当前处于哪一阶段。
 - 盘点已具备输入、缺失输入和阶段性产出。
 - 指定下一步最合适的子 skill，并在不需要用户补输入时直接打开对应 `SKILL.md` 继续执行。
+- 如果用户提供了 `asset_root`，在每个业务子 skill 阶段产出后，先切到 `test-asset-recorder` 做增量落盘并更新 `context/asset_manifest.json` 和 `context/latest_handoff.md`，再继续路由到下一个业务子 skill。
 - 给出足够启动下一步的摘要，不展开替代子 skill 的细节产出。
 
 ## 不负责什么
@@ -43,6 +44,8 @@ description: "对单个关键业务方法编排真实业务测试建设流程，
 - 让真实环境执行阶段按 `用例ID` 逐条运行，并要求用户回传 `用例ID -> task_id -> 日志时间范围 -> [API_TRACE] 日志内容` 映射，避免日志样本和场景树路径脱钩。
 - 让测试断言覆盖结果载荷、DB 状态、Redis 状态和关键派生值。
 - 让过程中形成的分析、样本、场景和测试资产可沉淀、可复用。
+- 如果用户提供了 `asset_root`，优先把 `asset_root/context/asset_manifest.json` 和 `asset_root/context/latest_handoff.md` 当作阶段间上下文入口；每次决定下一步前先回读这两个文件，再按 manifest 中登记的资产文件路径补充读取对应阶段资产。
+- 如果本轮用户输入和 `asset_root` 中已有资产内容冲突，必须先联合分析两边信息，明确列出“冲突字段/冲突结论/用户本轮输入值/资产文件旧值/受影响文件”，暂停让用户手动确认，以用户确认结果为准；禁止静默覆盖旧资产，也禁止不提示地直接沿用旧资产。
 
 ## 阶段判断
 
@@ -71,6 +74,7 @@ description: "对单个关键业务方法编排真实业务测试建设流程，
 
 优先收集这些信息：
 
+- `asset_root` 用户指定资产目录；如果已提供，优先回读 `asset_root/context/asset_manifest.json`、`asset_root/context/latest_handoff.md`，以及 manifest 中登记的阶段资产文件。
 - 目标方法全路径和源码。
 - 方法签名、入参对象类型，以及核心入参实体的关键字段语义；例如 `backup_prepare(task: Task)` 里的 `task.id`、`task.status`、任务类型、资源标识、租户字段等。
 - 参考测试或目标测试风格。
@@ -81,6 +85,14 @@ description: "对单个关键业务方法编排真实业务测试建设流程，
 - 约束条件：数据库方案、Redis 方案、已有 patch 习惯、日志字段保留原值要求。
 
 如果缺少源码或关键上下文，先明确缺口，再给出最小下一步，不要假装进入后续阶段。
+
+## 资产化上下文接力规则
+
+- 当用户没有提供 `asset_root` 时，按原有纯对话接力模式执行，但在输出中提示“若希望后续可从磁盘资产继续执行，请补充 asset_root”。
+- 当用户提供了 `asset_root` 时，每个阶段都按“回读 context 入口 -> 执行业务子 skill -> 交给 test-asset-recorder 增量落盘 -> 回读最新 handoff -> 继续下一个子 skill”的顺序推进，不要把多个阶段的大段内容只留在聊天上下文里。
+- 每次交给 `test-asset-recorder` 增量落盘时，必须把本轮阶段名、目标方法、核心新增/更新产物摘要、建议更新的资产文件、下一步推荐 skill、阻塞项/待用户补充项一起交过去，让 recorder 能更新 `context/latest_handoff.md`。
+- 每次从 `asset_root` 回读后，如果 manifest 指向的某个资产文件缺失、为空、或阶段状态和当前要执行的子 skill 不匹配，先明确指出上下文缺口，再决定是补跑上游 skill 还是暂停让用户修正资产目录。
+- 除了 `test-asset-recorder` 之外，其他业务子 skill 不直接写 `asset_root` 下的文件；orchestrator 只负责编排“谁先产出、谁再落盘、谁从 context 继续读”。
 
 ## 输出格式
 
@@ -93,6 +105,7 @@ description: "对单个关键业务方法编排真实业务测试建设流程，
 5. `建议调用的子 skill`
 6. `是否已自动接力执行`
 7. `本阶段应交付的产物`
+8. `资产上下文状态`：若有 `asset_root`，说明已回读/待更新的 `asset_manifest.json`、`latest_handoff.md`、关键资产文件路径、以及是否存在待用户确认的冲突。
 
 ## 场景树交付要求
 
@@ -114,6 +127,7 @@ description: "对单个关键业务方法编排真实业务测试建设流程，
 - 如果已经有 `[API_TRACE] + task_id` 日志，并且用户提供了 `用例ID -> task_id` 映射：直接打开 `../real-sample-to-fixture/SKILL.md` 继续按用例提取 fixture。
 - 如果已经有可用 fixture、场景树和测试用例矩阵：直接打开 `../real-biz-test-generator/SKILL.md`，按“测试生成模式”继续从 `fixture/用例ID/patch_target` 生成测试。
 - 如果用户只想沉淀当前产物或已经指定资产目录：直接打开 `../test-asset-recorder/SKILL.md` 继续整理落盘方案。
+- 如果已经提供 `asset_root` 且刚完成一个业务子 skill 阶段产出，下一跳优先切到 `../test-asset-recorder/SKILL.md` 做增量落盘与 context handoff 更新；只有 recorder 产出明确的 `latest_handoff` 后，再继续跳到下一个业务子 skill。
 - 只有在缺少用户必须补充的输入，或必须等待用户去真实环境跑任务/回传日志时，才暂停自动接力。
 
 ## 收尾要求
@@ -121,4 +135,5 @@ description: "对单个关键业务方法编排真实业务测试建设流程，
 - 明确说明为什么当前停在这个阶段。
 - 明确说明下一步需要用户补什么，或者下一个 skill 应该继续做什么。
 - 如果已经满足下一步输入，默认直接继续执行对应子 skill；不要把“手动切换 skill”当作常规操作。
+- 如果存在 `asset_root`，收尾时必须明确本轮已从哪些 context/资产文件回读、哪些阶段产物已交给 recorder 增量落盘、`latest_handoff.md` 下一跳建议是什么；若存在用户输入与历史资产冲突，必须先列出冲突并停住等用户确认。
 - 明确区分“当前已完成”与“后续待完成”，避免把 README 中的整条链路再次揉成一份大而全说明。

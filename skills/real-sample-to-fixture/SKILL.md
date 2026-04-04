@@ -1,6 +1,6 @@
 ---
 name: real-sample-to-fixture
-description: "读取用户按测试用例逐条执行真实环境后回传的“用例ID、task_id、日志区间”映射、`[API_TRACE] + task_id` 日志、方法入口关键实体快照、实体变更前后快照，以及可用的 DB/Redis 状态样本，保留原始业务字段并做必要归一化后固化为按用例对齐的 fixture 和样本资产。用于用户已经拿到真实日志、想把线上证据转换成可复用测试输入、检查哪些场景树用例还缺样本、或需要给 `real-biz-test-generator` 提供稳定样本时。"
+description: "读取用户按测试用例逐条执行真实环境后回传的“用例ID、task_id、日志区间”映射、`[API_TRACE] + task_id` 日志、方法入口关键实体快照、实体变更前后快照，以及可用的 DB/Redis 状态样本，保留原始业务字段并做必要归一化后固化为按用例对齐的 fixture 和样本资产；如果用户提供 asset_root，则先从 `context/asset_manifest.json`、`context/latest_handoff.md` 和旧样本/fixture 资产回读默认上下文，遇到本轮输入与旧资产冲突时先暂停确认。用于用户已经拿到真实日志、想把线上证据转换成可复用测试输入、检查哪些场景树用例还缺样本、或需要给 `real-biz-test-generator` 提供稳定样本时。"
 ---
 
 # Real Sample To Fixture
@@ -33,11 +33,15 @@ description: "读取用户按测试用例逐条执行真实环境后回传的“
 - 让一份 fixture 优先对应一个 `用例ID + 场景树路径 + task_id`，不要把多个用例日志混到同一份 fixture 里。
 - 让动态字段的归一化规则被显式记录。
 - 如果日志不足以形成可用样本，明确指出缺失项，不凭空补造关键事实。
+- 如果用户提供了 `asset_root`，先回读 `asset_root/context/asset_manifest.json` 和 `asset_root/context/latest_handoff.md`，再按 manifest 指向的测试用例矩阵、日志补点方案、样本映射、已有 fixture、归一化规则等资产文件补齐默认上下文。
+- 如果本轮用户输入和 `asset_root` 中旧用例矩阵、旧日志映射、旧 fixture、旧归一化规则冲突，先列出冲突项并暂停让用户确认，不静默覆盖。
+- 不直接写 `asset_root` 下的 fixture/样本资产文件；只输出可落盘内容、建议更新文件类型、覆盖核对结论和下一跳建议，由 `test-asset-recorder` 统一落盘。
 
 ## 读取输入
 
 优先收集这些输入：
 
+- `asset_root` 用户指定资产目录；若已提供，优先读取 `asset_root/context/asset_manifest.json`、`asset_root/context/latest_handoff.md`，再按 manifest 指向路径回读测试用例矩阵、log_plan、samples、fixtures、normalization_rules、case_task_log_mapping。
 - 真实运行日志。
 - 目标方法名或方法全路径。
 - 关键任务标识，例如 `task_id`。
@@ -48,6 +52,13 @@ description: "读取用户按测试用例逐条执行真实环境后回传的“
 - 真实 DB 初始/最终状态样本。
 - 真实 Redis 初始/最终状态样本。
 - 现有 fixture 组织方式或目录约定。
+
+## 资产上下文回读与冲突处理
+
+- 如果 manifest 中已有 `assets.test_case_matrix`、`assets.log_patch_plan`、`assets.case_task_log_mapping`、`assets.fixtures`、`assets.sample_summary`，先把这些文件作为默认场景归档依据，再叠加本轮新日志。
+- 如果 `latest_handoff.md` 里记录了待补样本用例、阻塞项或下一跳建议，先对照这些内容决定本轮优先补哪些 `用例ID`。
+- 如果本轮用户上传的 `用例ID -> task_id` 映射、日志区间、字段归一化要求与旧资产不一致，输出冲突清单并暂停等待用户确认；未确认前不要重新归档 fixture。
+- 如果旧 manifest 指向的 fixture 或 case_task_log_mapping 缺失/损坏，先指出缺口，再建议用户补跑真实环境或修正资产目录。
 
 ## 执行步骤
 
@@ -75,6 +86,7 @@ description: "读取用户按测试用例逐条执行真实环境后回传的“
 9. `fixture 与场景树/用例ID/task_id 映射表`
 10. `测试用例 fixture 覆盖核对表`
 11. `当前样本缺口`
+12. `建议交给 test-asset-recorder 的增量落盘摘要`：若有 `asset_root`，说明建议更新的 samples/fixtures/context 文件、下一跳 skill、阻塞项。
 
 ## 固化要求
 
@@ -91,3 +103,4 @@ description: "读取用户按测试用例逐条执行真实环境后回传的“
 - 明确说明哪些关键状态还缺样本，避免后续测试生成误以为数据完整。
 - 如果某些测试用例矩阵里的用例还没有对应 fixture，必须按 `用例ID/场景树路径` 列出缺口，提醒用户回到真实环境补跑该用例并回传 `task_id` 日志。
 - 把后续测试生成的工作明确交给 `real-biz-test-generator`，不要在当前 skill 中继续展开完整测试实现。
+- 如果存在 `asset_root`，收尾时必须说明已回读哪些 context/资产文件、建议 recorder 更新哪些 samples/fixtures 文件、`latest_handoff.md` 下一跳建议；如果存在未确认冲突，先停住不继续固化 fixture。

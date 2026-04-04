@@ -1,6 +1,6 @@
 ---
 name: external-api-trace-planner
-description: "在已经有跨函数场景树和测试用例矩阵后，沿每条用例路径追到真正发起外部 HTTP/RPC/SDK 请求的函数/adapter/client，并为方法入口关键实体、核心状态变更点、真实出站调用点设计 `[API_TRACE] + task_id` 日志补点方案和“用例ID、必采日志事件、task_id 回传要求”对齐表。用于用户准备按测试用例去真实环境采样、需要定位真实外部调用位置和入参实体快照、或只允许通过“新增日志而不改业务逻辑”的方式补点时。只负责补点规划和安全改法，不负责 fixture 提取或最终测试代码生成。"
+description: "在已经有跨函数场景树和测试用例矩阵后，沿每条用例路径追到真正发起外部 HTTP/RPC/SDK 请求的函数/adapter/client，并为方法入口关键实体、核心状态变更点、真实出站调用点设计 `[API_TRACE] + task_id` 日志补点方案和“用例ID、必采日志事件、task_id 回传要求”对齐表；如果用户提供 asset_root，则先从 `context/asset_manifest.json`、`context/latest_handoff.md` 和 manifest 指向资产回读上下文，遇到本轮输入与旧资产冲突时先暂停确认。用于用户准备按测试用例去真实环境采样、需要定位真实外部调用位置和入参实体快照、或只允许通过“新增日志而不改业务逻辑”的方式补点时。只负责补点规划和安全改法，不负责 fixture 提取、资产落盘或最终测试代码生成。"
 ---
 
 # External API Trace Planner
@@ -39,6 +39,9 @@ description: "在已经有跨函数场景树和测试用例矩阵后，沿每条
 - 让 `before_call` / `after_call` / `call_exception` 尽量加在“真正调用第三方 SDK、HTTP client、RPC client、消息发送 client”的函数内部或最近一层 adapter 中，而不是只包在业务主函数调用内部 helper 的前后；如果主函数调用的是项目内部方法，必须继续向下追到真实出站调用位置。
 - 让补点设计以“测试用例路径可还原”为验收标准：测试用例矩阵里的每条根到结束圆圈路径，都应该能通过 `input_entity_snapshot`、`entity_before_change`、`entity_after_change`、`before_call`、`after_call`、`call_exception` 中的最小必要组合还原这条路径的真实执行证据。
 - 如果运行时日志里无法自然带 `test_case_id`，不要强改业务逻辑硬塞用例标识；改为要求用户真实执行时单独记录 `用例ID -> task_id -> 日志时间范围` 映射，并在输出里明确这个回传要求。
+- 如果用户提供了 `asset_root`，先回读 `asset_root/context/asset_manifest.json` 和 `asset_root/context/latest_handoff.md`，再按 manifest 指向的场景树、测试用例矩阵、方法分析、依赖分析、已有 log_plan 等资产文件补齐默认上下文。
+- 如果本轮用户输入和 `asset_root` 中旧场景树、旧测试用例矩阵、旧目标方法、旧补点方案冲突，先列出冲突点并暂停让用户确认，不静默覆盖。
+- 不直接写 `asset_root` 下的日志补点资产；只输出补点设计、建议更新的文件类型、下一跳建议，由 `test-asset-recorder` 统一落盘。
 
 推荐同时带上这些字段：
 
@@ -54,6 +57,7 @@ description: "在已经有跨函数场景树和测试用例矩阵后，沿每条
 
 优先读取这些输入：
 
+- `asset_root` 用户指定资产目录；若已提供，优先读取 `asset_root/context/asset_manifest.json`、`asset_root/context/latest_handoff.md`，再按 manifest 指向路径回读场景树、测试用例矩阵、方法分析、依赖分析、已有日志补点方案。
 - 目标方法全路径和源码。
 - 方法签名、入参对象类型、核心入参实体字段语义，以及哪些字段会被当前方法读取/改写；例如 `backup_prepare(task: Task)` 里的 `task.id`、`task.status`、资源标识、租户字段、调度字段等。
 - 直接依赖或调用点源码。
@@ -61,6 +65,13 @@ description: "在已经有跨函数场景树和测试用例矩阵后，沿每条
 - 任务主键字段，例如 `task_id`。
 - 项目当前日志风格和 logger 用法。
 - 已知外部接口、SDK、RPC、HTTP、消息投递、第三方客户端信息。
+
+## 资产上下文回读与冲突处理
+
+- 如果 `asset_root/context/asset_manifest.json` 存在，优先从 `assets.scenario_tree`、`assets.scenario_tree_nodes`、`assets.test_case_matrix`、`assets.method_analysis`、`assets.log_patch_plan` 回读当前默认上下文。
+- 如果 `asset_root/context/latest_handoff.md` 存在，优先读取其中的“下一步推荐 skill、阻塞项、刚更新文件”，判断当前补点规划是否应在旧资产基础上增量更新。
+- 如果本轮用户输入与旧资产在目标方法、用例矩阵、场景路径、实体字段、patch_target、日志事件命名上不一致，输出冲突清单并暂停等待用户确认；用户未确认前不要继续给出最终补点方案。
+- 如果 manifest 指向的场景树或测试用例矩阵缺失，先明确要求补跑 `real-biz-test-generator` 的前置用例设计模式，不要基于不完整旧资产直接规划补点。
 
 ## 执行步骤
 
@@ -85,6 +96,7 @@ description: "在已经有跨函数场景树和测试用例矩阵后，沿每条
 7. `日志字段定义`
 8. `真实环境按用例执行与日志回传要求`
 9. `仅新增日志、不改业务逻辑的声明`
+10. `建议交给 test-asset-recorder 的增量落盘摘要`：若有 `asset_root`，说明建议更新的 log_plan/patch_points 文件、下一跳 skill、阻塞项和 handoff 摘要。
 
 ## 真实外部调用点输出要求
 
@@ -235,3 +247,4 @@ logger.exception(
 - 如果缺少场景树或测试用例矩阵，可以先基于源码输出“待补点候选清单”，但必须明确提醒下一步先回到 `real-biz-test-generator` 的前置用例设计模式补齐场景树和用例路径，再做最终补点收口。
 - 如果当前只能在主流程函数里看到内部 helper 调用，必须继续展开 helper 源码；不要把“wrapper 前后日志”误当成真实外部调用补点。
 - 把后续样本提取的工作明确交给 `real-sample-to-fixture`，不要在当前 skill 中继续展开。
+- 如果存在 `asset_root`，收尾时必须说明已回读哪些 context/资产文件、建议 recorder 更新哪些补点资产和 handoff；若存在冲突且未确认，先停住等待用户确认。

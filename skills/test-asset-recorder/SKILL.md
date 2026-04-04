@@ -1,13 +1,13 @@
 ---
 name: test-asset-recorder
-description: "将真实业务测试建设过程中的关键中间产物按新流程落盘到用户指定目录，包括完整代码调用链分析、方法入口核心实体说明、跨函数场景树、场景树节点/边说明表、SFMEA、错误码映射、由场景树导出的测试用例矩阵、真实环境用例执行清单、按用例反推的日志补点方案、用例ID/task_id 日志映射、真实样本说明、fixture 设计、风险清单和最终测试代码。用于用户已经有阶段性产物、希望长期保存和持续补强、或只想把当前分析结果整理成资产目录时。"
+description: "将真实业务测试建设过程中的关键中间产物按新流程增量落盘到用户指定目录，并维护 `context/asset_manifest.json` 和 `context/latest_handoff.md` 作为后续 skill 固定回读入口；包括完整代码调用链分析、方法入口核心实体说明、跨函数场景树、场景树节点/边说明表、SFMEA、错误码映射、由场景树导出的测试用例矩阵、真实环境用例执行清单、按用例反推的日志补点方案、用例ID/task_id 日志映射、真实样本说明、fixture 设计、风险清单和最终测试代码。用于用户已经有阶段性产物、希望长期保存和持续补强、需要让 orchestrator 或其他子 skill 从资产目录继续执行、或只想把当前分析结果整理成资产目录时。"
 ---
 
 # Test Asset Recorder
 
 ## 目标
 
-把测试建设过程中的中间产物整理成长期可复用资产，让后续补强同一方法时可以基于已有资产增量推进，而不是每次重新分析。
+把测试建设过程中的中间产物整理成长期可复用资产，并额外维护一个稳定的上下文回读入口，让后续 orchestrator、业务子 skill 或其他命令可以直接从 `asset_root/context/asset_manifest.json` 和 `asset_root/context/latest_handoff.md` 接着执行，而不是只依赖当前聊天上下文。
 
 ## 只负责什么
 
@@ -15,6 +15,8 @@ description: "将真实业务测试建设过程中的关键中间产物按新流
 - 把不同类型的信息拆成稳定文件，而不是塞进一个大文档。
 - 识别哪些内容适合增量更新，哪些内容适合新增文件。
 - 在阶段不完整时优先沉淀“现在已经足够稳定”的资产。
+- 维护 `context/asset_manifest.json` 作为机器可回读索引，维护 `context/latest_handoff.md` 作为人可读阶段交接摘要。
+- 当 `asset_root` 已有旧资产时，先基于“本轮用户输入 + 旧 manifest + 旧 handoff + 相关旧资产文件”做冲突检查，列出冲突点并暂停让用户确认，不静默覆盖。
 
 ## 不负责什么
 
@@ -30,6 +32,9 @@ description: "将真实业务测试建设过程中的关键中间产物按新流
 - 让文件命名稳定、清晰、可复用。
 - 让同一方法的多轮补强优先增量更新，避免无序散落。
 - 即使当前阶段上下文不足，也优先沉淀已完成的分析资产。
+- 所有业务子 skill 的阶段性产物都应由 `test-asset-recorder` 统一负责写入 `asset_root`；不要让多个业务 skill 各自直接写同一批资产文件，避免目录结构漂移和并发覆盖。
+- 每次增量落盘后必须同步更新 `context/asset_manifest.json` 和 `context/latest_handoff.md`，让下一跳 skill 可以先从这两个文件回读上下文。
+- 如果本轮输入与旧资产冲突，先输出冲突清单并等待用户确认“保留旧资产/采用本轮输入/另存新分支目录”，禁止直接覆盖旧文件。
 
 ## 读取输入
 
@@ -37,15 +42,19 @@ description: "将真实业务测试建设过程中的关键中间产物按新流
 
 - `asset_root` 或用户指定目录。
 - 目标方法名或方法全路径。
+- 本轮阶段来源和下一跳建议，例如来自 orchestrator 的“当前阶段、上游 skill、本轮新增产物摘要、下一步推荐 skill、阻塞项”。
 - 当前已有产物：方法分析、依赖分层、外部接口清单、日志补点方案、日志样本、fixture、测试用例矩阵、风险清单、测试代码。
 - 当前已有设计产物：完整代码调用链分析、场景树、场景树节点/边说明表、SFMEA 分析、错误码/异常输出表、由场景树导出的测试用例矩阵、真实环境用例执行清单。
 - 当前已有真实执行映射：`用例ID -> task_id -> 日志时间范围`、fixture 覆盖核对表。
-- 现有资产目录结构和已有文件。
+- 现有资产目录结构和已有文件，优先先读 `asset_root/context/asset_manifest.json` 和 `asset_root/context/latest_handoff.md`，再按 manifest 中登记的路径回读相关旧资产文件。
 
 ## 默认目录结构
 
 ```text
 <asset_root>/
+  context/
+    asset_manifest.json
+    latest_handoff.md
   method_analysis/
     <method_name>.md
     <method_name>_input_entities.md
@@ -79,16 +88,67 @@ description: "将真实业务测试建设过程中的关键中间产物按新流
     <method_name>_risk_backlog.md
 ```
 
+## 上下文文件协议
+
+`context/asset_manifest.json` 用作机器稳定回读索引，建议至少维护这些字段：
+
+```json
+{
+  "asset_root": "<asset_root>",
+  "method_full_name": "<module.path.method>",
+  "method_name": "<method_name>",
+  "updated_at": "<ISO-8601>",
+  "current_stage": "scenario_designed | trace_planned | fixture_ready | test_generated | partial",
+  "next_recommended_skill": "real-biz-test-generator | external-api-trace-planner | real-sample-to-fixture | real-biz-test-generator | none",
+  "blocking_items": ["<需要用户补充的内容>"],
+  "assets": {
+    "method_analysis": ["method_analysis/<method_name>.md"],
+    "scenario_tree": ["scenarios/<method_name>_scenario_tree.md"],
+    "scenario_tree_nodes": ["scenarios/<method_name>_scenario_tree_nodes.md"],
+    "branch_coverage_check": ["scenarios/<method_name>_branch_coverage_check.md"],
+    "action_failure_paths": ["scenarios/<method_name>_action_failure_paths.md"],
+    "sfmea": ["scenarios/<method_name>_sfmea.md"],
+    "error_code_map": ["scenarios/<method_name>_error_code_map.md"],
+    "test_case_matrix": ["scenarios/<method_name>_test_case_matrix.md"],
+    "real_env_case_runbook": ["scenarios/<method_name>_real_env_case_runbook.md"],
+    "log_patch_plan": ["log_plan/<method_name>_log_patch_plan.md"],
+    "case_trace_coverage": ["log_plan/<method_name>_case_trace_coverage.md"],
+    "sample_summary": ["samples/<method_name>_sample_summary.md"],
+    "case_task_log_mapping": ["samples/<method_name>_case_task_log_mapping.md"],
+    "fixtures": ["fixtures/<method_name>_fixtures.md", "fixtures/<method_name>_fixture_data.json"],
+    "tests": ["tests/test_<method_name>.py"],
+    "risks": ["risks/<method_name>_risk_backlog.md"]
+  }
+}
+```
+
+`context/latest_handoff.md` 用作人可读交接摘要，至少包含：
+
+- `目标方法`
+- `asset_root`
+- `当前阶段`
+- `本轮新增/更新文件`
+- `可直接回读的关键资产路径`
+- `已识别冲突点与用户确认结果`
+- `下一步推荐 skill 或命令`
+- `阻塞项/待用户补充项`
+
+写完 `latest_handoff.md` 后，在本轮输出里把这两个 context 文件路径明确返回给 orchestrator 或用户。
+
 ## 落盘步骤
 
-1. 检查已有目录和已有文件，优先判断应增量更新还是新建。
-2. 按当前阶段选择最小可用文件集，不强行把没有内容的目录都补齐。
-3. 把方法分析、依赖分析、日志补点、样本、fixture、场景、风险、测试代码拆分存放。
-4. 为每个文件补充用途说明和内容摘要，保证后续可读性。
-5. 明确记录本轮新增内容和仍待补强内容。
+1. 先读 `asset_root/context/asset_manifest.json`、`asset_root/context/latest_handoff.md` 和本轮涉及的旧资产文件；如果目录首次创建，则先规划 `context/` 与业务资产目录。
+2. 联合比对“本轮用户输入/上游 skill 产物”和“旧 manifest/旧 handoff/旧资产文件”，如果目标方法、场景树结论、patch_target、fixture 映射、DB/Redis 约束等存在冲突，先输出冲突清单并暂停等待用户确认，不要直接覆盖。
+3. 在用户确认无冲突或确认覆盖策略后，按当前阶段选择最小可用文件集，优先增量更新已有文件，不强行把没有内容的目录都补齐。
+4. 把方法分析、依赖分析、日志补点、样本、fixture、场景、风险、测试代码拆分存放，并为每个文件补充用途说明和内容摘要。
+5. 更新 `context/asset_manifest.json`：补齐本轮新增/更新资产路径、当前阶段、下一步推荐 skill、阻塞项、更新时间。
+6. 更新 `context/latest_handoff.md`：写清本轮阶段产出摘要、关键资产路径、冲突处理结论、下一跳建议、待用户补充项。
+7. 明确记录本轮新增内容和仍待补强内容，并把 `asset_manifest.json`、`latest_handoff.md` 路径回传给 orchestrator 或用户。
 
 ## 文件最低要求
 
+- `context/asset_manifest.json`：记录 `asset_root`、目标方法、当前阶段、下一步推荐 skill、阻塞项、更新时间、各类资产文件路径索引、可选的文件状态摘要；路径优先使用相对 `asset_root` 的稳定路径，方便后续 skill 直接回读。
+- `context/latest_handoff.md`：记录本轮来自哪个上游 skill、完成到哪一阶段、更新了哪些文件、关键资产在哪里、识别到哪些冲突及用户确认结果、下一跳建议、哪些输入还缺；内容面向人读，但字段标题要稳定，便于后续 skill 快速定位。
 - `方法分析文档`：记录方法路径、职责、输入输出、异常、状态变化、副作用。
 - `入参实体说明`：记录方法入口核心实体名称、类型、主键字段、关键状态字段、关键业务字段、哪些字段会被当前方法读取/改写。
 - `依赖分层文档`：记录入口函数调用到的所有项目内业务子函数/私有方法/service/helper/adapter、外部依赖、依赖类型、用途、处理策略，以及哪些子函数已展开进场景树、哪些暂未展开和原因。
@@ -140,9 +200,13 @@ description: "将真实业务测试建设过程中的关键中间产物按新流
 2. `每个文件的用途`
 3. `文件内容摘要`
 4. `适合增量更新还是新建`
+5. `上下文入口文件`：明确 `context/asset_manifest.json` 和 `context/latest_handoff.md` 路径，以及下一跳建议。
+6. `冲突检查结果`：如存在冲突，列出冲突字段、旧值、新值、受影响文件、建议处理选项，并暂停等待用户确认。
 
 ## 收尾要求
 
 - 明确指出本轮落盘覆盖到了哪一阶段。
 - 明确指出哪些文件仍待上游 skill 产出后再补。
+- 如果更新了 `context/asset_manifest.json` 和 `context/latest_handoff.md`，必须在收尾中明确“后续 skill 或命令应先从这两个文件回读上下文，再读取 manifest 指向的业务资产文件”。
+- 如果发现本轮输入与旧资产冲突，必须先停住并把冲突清单交给用户确认，不允许静默覆盖。
 - 让目录结构服务长期维护，而不是只服务当前一次对话。
