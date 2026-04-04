@@ -35,6 +35,8 @@ description: "读取用户按测试用例逐条执行真实环境后回传的“
 - 如果日志不足以形成可用样本，明确指出缺失项，不凭空补造关键事实。
 - 如果用户提供了 `asset_root`，先回读 `asset_root/context/asset_manifest.json` 和 `asset_root/context/latest_handoff.md`，再按 manifest 指向的测试用例矩阵、日志补点方案、样本映射、已有 fixture、归一化规则等资产文件补齐默认上下文。
 - 如果本轮用户输入和 `asset_root` 中旧用例矩阵、旧日志映射、旧 fixture、旧归一化规则冲突，先列出冲突项并暂停让用户确认，不静默覆盖。
+- 让目标方法名、方法签名、核心入参实体名称/类型/字段语义优先根据目标方法全路径、旧 manifest 资产、`input_entity_snapshot` 日志和源码自动解析；只有目标函数缺失、日志字段不足、或主实体多候选歧义时才让用户补充。
+- 让参考测试默认按目标方法路径自动搜索候选测试文件/测试类并提炼 fixture 命名与断言风格；用户显式提供参考测试时作为覆盖输入。若无候选或多候选歧义，再暂停确认。
 - 不直接写 `asset_root` 下的 fixture/样本资产文件；只输出可落盘内容、建议更新文件类型、覆盖核对结论和下一跳建议，由 `test-asset-recorder` 统一落盘。
 
 ## 读取输入
@@ -42,12 +44,14 @@ description: "读取用户按测试用例逐条执行真实环境后回传的“
 优先收集这些输入：
 
 - `asset_root` 用户指定资产目录；若已提供，优先读取 `asset_root/context/asset_manifest.json`、`asset_root/context/latest_handoff.md`，再按 manifest 指向路径回读测试用例矩阵、log_plan、samples、fixtures、normalization_rules、case_task_log_mapping。
+- 目标方法全路径。若用户未直接提供但 manifest 里已有 `method_full_name`，优先沿用 manifest；若用户只给了函数全路径，自动从函数尾段推导 `method_name`，并按源码和日志快照解析核心入参实体。
+- 源码内容或旧方法分析资产。若用户未贴源码，先按目标方法路径和 manifest 指向的方法分析文件自动补齐；只有源码缺失或动态派发无法确认时才请用户补充。
 - 真实运行日志。
-- 目标方法名或方法全路径。
 - 关键任务标识，例如 `task_id`。
-- 方法签名、核心入参实体名称和字段语义，例如 `backup_prepare(task: Task)` 中 `task` 的主键、状态字段和关键业务字段。
+- 核心入参实体初始态/终态字段语义优先从 `input_entity_snapshot`、`entity_before_change`、`entity_after_change` 和源码自动解析；不要默认要求用户手填方法签名或实体名。
 - 外部接口日志补点方案。
 - 场景树、SFMEA、错误码表、测试用例矩阵草案（如已有）。
+- 参考测试或测试风格是可选输入；未提供时默认按目标方法路径自动搜索候选测试文件/测试类。
 - 用户真实环境执行映射：`用例ID -> task_id -> 日志时间范围`。
 - 真实 DB 初始/最终状态样本。
 - 真实 Redis 初始/最终状态样本。
@@ -58,6 +62,7 @@ description: "读取用户按测试用例逐条执行真实环境后回传的“
 - 如果 manifest 中已有 `assets.test_case_matrix`、`assets.log_patch_plan`、`assets.case_task_log_mapping`、`assets.fixtures`、`assets.sample_summary`，先把这些文件作为默认场景归档依据，再叠加本轮新日志。
 - 如果 `latest_handoff.md` 里记录了待补样本用例、阻塞项或下一跳建议，先对照这些内容决定本轮优先补哪些 `用例ID`。
 - 如果本轮用户上传的 `用例ID -> task_id` 映射、日志区间、字段归一化要求与旧资产不一致，输出冲突清单并暂停等待用户确认；未确认前不要重新归档 fixture。
+- 如果 manifest 里的 `method_full_name/method_name` 与本轮目标方法全路径及其尾段自动推导值不一致，先按冲突协议暂停确认，不要把新日志样本错归档到旧目标方法目录。
 - 如果旧 manifest 指向的 fixture 或 case_task_log_mapping 缺失/损坏，先指出缺口，再建议用户补跑真实环境或修正资产目录。
 
 ## 执行步骤

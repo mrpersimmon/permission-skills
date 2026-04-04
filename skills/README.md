@@ -14,7 +14,7 @@
 6. `real-biz-test-generator`（测试生成模式：基于“场景树 + 测试用例矩阵 + fixture + patch_target”生成最终测试代码）
 7. `test-asset-recorder`
 
-如果你在第 1 步就提供了 `asset_root`，则每个业务子 skill 阶段产出后，`real-biz-test-orchestrator` 应先自动接力到 `test-asset-recorder` 做增量落盘，更新 `<asset_root>/context/asset_manifest.json` 和 `<asset_root>/context/latest_handoff.md`，然后下一个业务子 skill 再从这两个 context 文件和 manifest 指向的资产文件继续执行。
+如果你在第 1 步就提供了 `资产目录`，则每个业务子 skill 阶段产出后，`real-biz-test-orchestrator` 应先自动接力到 `test-asset-recorder` 做增量落盘，更新 `资产目录/context/asset_manifest.json` 和 `资产目录/context/latest_handoff.md`，然后下一个业务子 skill 再从这两个 context 文件和 manifest 指向的资产文件继续执行。
 
 ### 场景 B：你已经有真实日志
 
@@ -40,7 +40,7 @@
 
 ### 场景 E：你已经有 `asset_root`，想基于已落盘资产继续执行
 
-优先仍然调用 `real-biz-test-orchestrator`，但在输入里带上 `asset_root`，让它先回读 `<asset_root>/context/asset_manifest.json` 和 `<asset_root>/context/latest_handoff.md`，再判断下一步该继续哪个子 skill。
+优先仍然调用 `real-biz-test-orchestrator`，但在输入里带上 `资产目录`，让它先回读 `资产目录/context/asset_manifest.json` 和 `资产目录/context/latest_handoff.md`，再判断下一步该继续哪个子 skill。
 
 ---
 
@@ -75,47 +75,68 @@
 
 ## 三、典型输入模板
 
+### 模板填写规则
+
+下面所有模板都按这 3 条规则使用：
+
+- `目标函数` 只写一次完整 Python 函数路径，例如 `app.services.backup.backup.backup_prepare`。
+- `资产目录` 只在首行声明一次；后文统一引用“上述资产目录”，不要重复替换多处路径占位符。
+- `参考测试` 是可选覆盖项；如果不填，skill 应先按 `目标函数` 自动搜索候选测试文件/测试类，只有找不到或多候选歧义时才暂停让你确认。
+
+额外约定：方法签名、核心入参实体名称/类型/字段语义、`method_name`、默认资产文件名，都应由 skill 优先根据 `目标函数` 源码和资产目录自动解析；只有源码解析失败、动态派发无法静态确认、或多候选歧义时，才向用户补充提问。
+
 ### 1. 调总控 SKILL
 
 你可以这样描述：
 
 ```text
-请基于 `app.services.backup.backup.backup_prepare` 规划真实业务测试建设流程。
-资产目录使用 `<asset_root>`；如果该目录下已有 `context/asset_manifest.json` 和 `context/latest_handoff.md`，请先回读它们和 manifest 指向的资产文件，再判断当前阶段。
-参考测试是 `tests.api_ut.app.services.backup.test_backup_prepare.TestBackupPrepare`。
+目标函数 = app.services.backup.backup.backup_prepare
+资产目录 = /Users/permission/Downloads/project/test_assets/backup_prepare
+参考测试 = 可选；不填则请按目标函数自动搜索候选测试文件/测试类
+
+请基于上述目标函数规划真实业务测试建设流程。
+如果上述资产目录下已有 `context/asset_manifest.json` 和 `context/latest_handoff.md`，请先回读它们和 manifest 指向的资产文件，再判断当前阶段。
+如果参考测试为空，请基于目标函数模块路径和函数名自动搜索候选测试文件/测试类；如果多候选或无候选，再暂停让我确认。
 数据库优先使用 `DbBaseTestCase`，Redis 使用项目现有 `fakeredis`。
-方法签名是 `backup_prepare(task: Task)`，`task` 是核心入参实体，请把 `task` 入口快照和关键字段变更前后快照也纳入 `[API_TRACE]`。
+请优先从目标函数源码自动解析方法签名、核心入参实体及其关键字段语义；对被该方法主导修改的核心实体，方法入口快照和关键字段变更前后快照都要纳入 `[API_TRACE]`。
 请对这个复杂关键方法先输出场景树，场景树必须区分实体、检验条件、动作、结束圆圈；`backup_prepare` 调用的内部子函数/私有方法/service/helper 也要继续展开成子树，不要只画入口函数一层；重点展开异常分支，并补 SFMEA 和错误码/异常输出表；然后基于“根节点到结束圆圈”的路径生成测试用例矩阵。
 场景树不能跳过任何 `if/elif/else`、隐式 else 默认分支、guard return、`match/case`、`try/except/finally`；每个 action 执行后都必须明确成功后去哪、失败/异常后去哪，如果你认为某个 action 不会失败，必须写明依据。
 请在没有真实日志前，先基于完整代码调用链输出测试用例矩阵和真实环境用例执行清单，再基于这些用例反推外部接口日志补点；我会按用例逐条去真实环境执行，并回传 `用例ID -> task_id -> 日志` 映射。
-每个业务子 skill 阶段产出后，请先自动调用 `test-asset-recorder` 把结果增量沉淀到 `<asset_root>`，更新 `context/asset_manifest.json` 和 `context/latest_handoff.md`，再继续下一阶段。
-如果本轮输入和 `<asset_root>` 旧资产冲突，请先列出冲突点和受影响文件，暂停让我手动确认，不要静默覆盖。
+每个业务子 skill 阶段产出后，请先自动调用 `test-asset-recorder` 把结果增量沉淀到上述资产目录，更新 `context/asset_manifest.json` 和 `context/latest_handoff.md`，再继续下一阶段。
+如果本轮输入和上述资产目录旧资产冲突，请先列出冲突点和受影响文件，暂停让我手动确认，不要静默覆盖。
 请自动接力执行后续子 skill；只有必须等我去真实环境跑任务并回传日志时才暂停。
 ```
 
 ### 2. 调日志补点 SKILL
 
 ```text
-请基于 `app.services.backup.backup.backup_prepare` 的场景树和测试用例矩阵，
-资产目录是 `<asset_root>`，请先回读 `<asset_root>/context/asset_manifest.json` 和 `<asset_root>/context/latest_handoff.md`，再读取 manifest 指向的场景树、用例矩阵和方法分析资产。
+目标函数 = app.services.backup.backup.backup_prepare
+资产目录 = /Users/permission/Downloads/project/test_assets/backup_prepare
+参考测试 = 可选；不填则请按目标函数自动搜索候选测试文件/测试类
+
+请基于上述目标函数的场景树和测试用例矩阵设计日志补点方案。
+请先回读上述资产目录的 `context/asset_manifest.json` 和 `context/latest_handoff.md`，再读取 manifest 指向的场景树、用例矩阵和方法分析资产。
 扫描每条用例路径上的关键外部接口，设计 `[API_TRACE] + task_id` 的特殊日志补点方案。
-方法签名是 `backup_prepare(task: Task)`，请补 `task` 的 `input_entity_snapshot`、关键状态变更前后的 `entity_before_change` / `entity_after_change`，以及外部调用前后的日志。
+请优先从目标函数源码自动解析方法签名和核心入参实体；对该核心入参实体补 `input_entity_snapshot`、关键状态变更前后的 `entity_before_change` / `entity_after_change`，以及外部调用前后的日志。
 注意：外部接口日志必须加在真正调用 HTTP/RPC/SDK client 的函数或 adapter 中，不要只加在 `backup_prepare` 调内部 helper 的前后；如果当前只看到 helper 调用，请继续向下追到真实出站调用位置。
 日志字段保留原始请求/响应/实体值，不需要脱敏。
 请额外输出“用例ID -> 场景树路径 -> 必须采集的日志事件 -> 回传时要提供的 task_id/日志时间范围”。
-如本轮输入与 `<asset_root>` 旧场景树/旧用例矩阵/旧补点方案冲突，请先列冲突点并暂停确认，不要静默覆盖；本 skill 不直接写文件，只输出建议交给 `test-asset-recorder` 增量落盘的摘要。
+如本轮输入与上述资产目录旧场景树/旧用例矩阵/旧补点方案冲突，请先列冲突点并暂停确认，不要静默覆盖；本 skill 不直接写文件，只输出建议交给 `test-asset-recorder` 增量落盘的摘要。
 注意：只允许增加日志，不允许修改任何业务逻辑。
 ```
 
 ### 3. 调样本提取 SKILL
 
 ```text
+目标函数 = app.services.backup.backup.backup_prepare
+资产目录 = /Users/permission/Downloads/project/test_assets/backup_prepare
+
 下面是我从真实环境中按 `[API_TRACE] + task_id` 提取的日志。
-资产目录是 `<asset_root>`，请先回读 `<asset_root>/context/asset_manifest.json` 和 `<asset_root>/context/latest_handoff.md`，再读取 manifest 指向的测试用例矩阵、日志补点方案、旧 fixture 和样本映射文件。
-其中包含方法入口 `task` 快照、关键字段变更前后快照、外部接口请求响应、异常和 DB/Redis 状态。
+请先回读上述资产目录的 `context/asset_manifest.json` 和 `context/latest_handoff.md`，再读取 manifest 指向的测试用例矩阵、日志补点方案、旧 fixture 和样本映射文件。
+其中包含方法入口核心实体快照、关键字段变更前后快照、外部接口请求响应、异常和 DB/Redis 状态；请优先从目标函数源码和日志里的 `input_entity_snapshot` 自动识别核心入参实体。
 我还会同时提供 `用例ID -> task_id -> 日志时间范围` 映射，请按用例逐条归档 fixture，并检查哪些用例还缺真实样本。
-请帮我提取 `task` 初始态/终态、真实请求、响应、异常、DB/Redis 状态样本，保留原始业务字段，仅归一化时间戳/UUID/随机值这类动态字段，并设计 fixture。
-如本轮 `用例ID -> task_id` 映射或归一化规则和 `<asset_root>` 旧资产冲突，请先列冲突点并暂停确认；本 skill 不直接写文件，只输出建议交给 `test-asset-recorder` 增量落盘的摘要。
+请帮我提取核心入参实体初始态/终态、真实请求、响应、异常、DB/Redis 状态样本，保留原始业务字段，仅归一化时间戳/UUID/随机值这类动态字段，并设计 fixture。
+如本轮 `用例ID -> task_id` 映射或归一化规则和上述资产目录旧资产冲突，请先列冲突点并暂停确认；本 skill 不直接写文件，只输出建议交给 `test-asset-recorder` 增量落盘的摘要。
 ```
 
 ### 4. 调测试生成 SKILL
@@ -123,34 +144,48 @@
 #### 4.1 前置用例设计模式
 
 ```text
-请基于 `app.services.backup.backup.backup_prepare` 的入口函数源码、所有项目内依赖业务函数源码、方法签名和参考测试风格，
-资产目录是 `<asset_root>`，请先回读 `<asset_root>/context/asset_manifest.json` 和 `<asset_root>/context/latest_handoff.md`，再读取 manifest 指向的旧方法分析、旧场景树、旧用例矩阵和旧风险文件作为默认上下文。
+目标函数 = app.services.backup.backup.backup_prepare
+资产目录 = /Users/permission/Downloads/project/test_assets/backup_prepare
+参考测试 = 可选；不填则请按目标函数自动搜索候选测试文件/测试类
+
+请基于上述目标函数的入口函数源码和所有项目内依赖业务函数源码做前置用例设计。
+请先回读上述资产目录的 `context/asset_manifest.json` 和 `context/latest_handoff.md`，再读取 manifest 指向的旧方法分析、旧场景树、旧用例矩阵和旧风险文件作为默认上下文。
+如果参考测试为空，请先按目标函数自动搜索候选测试文件/测试类并提炼风格；如果多候选或无候选，再暂停让我确认。
+方法签名、核心入参实体名称/类型/字段语义请优先从目标函数源码自动解析，不要默认让我手填。
 先递归分析完整调用链并输出跨函数场景树、SFMEA、错误码/异常输出表、测试用例矩阵和真实环境用例执行清单。
 场景树必须区分实体、检验条件、动作、结束圆圈；所有项目内子函数/私有方法/service/helper/adapter 都要继续展开，不能只覆盖入口函数一层。
 场景树必须穷举任何 `if/elif/else` 和隐式 else 默认分支；每个 action 后面都要接成功/失败去向，如果某个动作无失败分支，必须在节点/边说明表里说明不可失败或统一上抛依据。
 当前还没有真实日志和 fixture，所以不要拍脑袋编造最终 UT，只需要把“场景树 -> 用例矩阵 -> 每条用例要怎么去真实环境执行、需要采集哪些外部接口日志和 task 终态”输出清楚。
-如本轮输入和 `<asset_root>` 旧资产冲突，请先列冲突点并暂停确认；本 skill 不直接写文件，只输出建议交给 `test-asset-recorder` 增量落盘的摘要。
+如本轮输入和上述资产目录旧资产冲突，请先列冲突点并暂停确认；本 skill 不直接写文件，只输出建议交给 `test-asset-recorder` 增量落盘的摘要。
 ```
 
 #### 4.2 测试生成模式
 
 ```text
-请基于以下 fixture、依赖策略和参考测试风格，
-为 `app.services.backup.backup.backup_prepare` 生成真实业务测试代码。
-资产目录是 `<asset_root>`，请先回读 `<asset_root>/context/asset_manifest.json` 和 `<asset_root>/context/latest_handoff.md`，再读取 manifest 指向的场景树、测试用例矩阵、fixture、patch points、风险文件。
-方法签名是 `backup_prepare(task: Task)`，fixture 里应包含 `task` 初始态和期望终态。
+目标函数 = app.services.backup.backup.backup_prepare
+资产目录 = /Users/permission/Downloads/project/test_assets/backup_prepare
+参考测试 = 可选；不填则请按目标函数自动搜索候选测试文件/测试类
+
+请基于上述目标函数、上述资产目录里的 fixture/依赖策略/场景树/测试用例矩阵，为目标函数生成真实业务测试代码。
+请先回读上述资产目录的 `context/asset_manifest.json` 和 `context/latest_handoff.md`，再读取 manifest 指向的场景树、测试用例矩阵、fixture、patch points、风险文件。
+如果参考测试为空，请按目标函数自动搜索候选测试文件/测试类并提炼断言/fixture/patch 风格；如果多候选或无候选，再暂停让我确认。
+方法签名、核心入参实体名称/类型/字段语义请优先从目标函数源码自动解析；fixture 里应包含核心入参实体初始态和期望终态。
 请先按“实体=矩形、检验条件=菱形、动作=箭头文本”的语义输出场景树，不要画成普通流程图；优先展开异常分支，补 SFMEA 和错误码/异常输出表，再基于场景树根到叶路径导出测试用例矩阵。
 场景树每条路径必须有圆圈结束节点；`backup_prepare` 内部调用的子函数场景也要递归展开，建议用 Mermaid `subgraph 子函数：<func_name>` 标出函数边界。
 任何 `if/elif/else` 分支和隐式 else 默认分支都不能漏；每个 action 都要明确失败分支或不可失败依据，并体现在用例矩阵里。
 要求 DB 使用 `DbBaseTestCase`，Redis 使用 `fakeredis`，外部接口 patch 必须打在真实出站调用模块/函数上而不是主函数 helper wrapper 上，重点断言结果载荷、`task` 状态迁移与关键字段变化、DB 状态、Redis 状态和关键派生值。
-如本轮 fixture/patch_target/约束和 `<asset_root>` 旧资产冲突，请先列冲突点并暂停确认；本 skill 不直接写文件，只输出建议交给 `test-asset-recorder` 增量落盘的摘要。
+如本轮 fixture/patch_target/约束和上述资产目录旧资产冲突，请先列冲突点并暂停确认；本 skill 不直接写文件，只输出建议交给 `test-asset-recorder` 增量落盘的摘要。
 ```
 
 ### 5. 调资产沉淀 SKILL
 
 ```text
+目标函数 = app.services.backup.backup.backup_prepare
+资产目录 = /Users/permission/Downloads/project/test_assets/backup_prepare
+
 请将当前方法分析、依赖分层、日志补点方案、场景树、场景树节点说明、SFMEA、错误码映射、样本说明、fixture 设计、测试用例矩阵、风险清单和测试代码，
-增量沉淀到目录 `<asset_root>` 下，并维护 `<asset_root>/context/asset_manifest.json` 和 `<asset_root>/context/latest_handoff.md`。
+增量沉淀到上述资产目录下，并维护 `context/asset_manifest.json` 和 `context/latest_handoff.md`。
+请从目标函数全路径自动推导 `method_name` 和默认资产文件名；如果旧 manifest 里的 `method_full_name/method_name` 与本轮目标函数不一致，请先按冲突协议暂停确认。
 如果目录里已有旧资产，请先联合比对本轮输入和旧 manifest/handoff/资产文件，列出冲突点并暂停让我确认，不要静默覆盖。
 请输出建议文件清单、每个文件用途、增量更新还是新建、context 入口文件路径、下一跳建议。
 ```
@@ -158,8 +193,13 @@
 ### 6. 基于资产目录继续执行
 
 ```text
-请基于目录 `<asset_root>` 继续推进 `app.services.backup.backup.backup_prepare` 的真实业务测试建设。
-请先读取 `<asset_root>/context/asset_manifest.json` 和 `<asset_root>/context/latest_handoff.md`，再按 manifest 指向的资产文件回读上下文，判断当前应该继续哪个阶段/哪个子 skill。
+目标函数 = app.services.backup.backup.backup_prepare
+资产目录 = /Users/permission/Downloads/project/test_assets/backup_prepare
+参考测试 = 可选；不填则请按目标函数自动搜索候选测试文件/测试类
+
+请基于上述资产目录继续推进上述目标函数的真实业务测试建设。
+请先读取 `context/asset_manifest.json` 和 `context/latest_handoff.md`，再按 manifest 指向的资产文件回读上下文，判断当前应该继续哪个阶段/哪个子 skill。
+如果参考测试为空，请按目标函数自动搜索候选测试文件/测试类；如果多候选或无候选，再暂停让我确认。
 如果本轮输入和旧资产冲突，请先列冲突点、旧值、新值、受影响文件，暂停让我确认。
 如果上下文足够，请自动接力执行后续子 skill；每个阶段产出后先交给 `test-asset-recorder` 增量落盘并更新 context，再继续下一阶段。
 ```
@@ -194,8 +234,8 @@
 
 如果你提供了 `asset_root`，默认把下面两个文件当成后续继续执行的固定入口：
 
-- `<asset_root>/context/asset_manifest.json`：机器可回读的资产索引、当前阶段、下一跳建议、阻塞项。
-- `<asset_root>/context/latest_handoff.md`：人可读的本轮交接摘要、关键文件路径、冲突处理结论、下一步建议。
+- `资产目录/context/asset_manifest.json`：机器可回读的资产索引、当前阶段、下一跳建议、阻塞项。
+- `资产目录/context/latest_handoff.md`：人可读的本轮交接摘要、关键文件路径、冲突处理结论、下一步建议。
 
 默认工作方式：
 

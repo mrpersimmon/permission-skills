@@ -31,17 +31,20 @@ description: "将真实业务测试建设过程中的关键中间产物按新流
 - 让一份资产只承载一类信息。
 - 让文件命名稳定、清晰、可复用。
 - 让同一方法的多轮补强优先增量更新，避免无序散落。
+- 让 `method_name`、默认资产文件名、默认测试文件名优先从 `method_full_name` 自动推导；例如 `app.services.backup.backup.backup_prepare` 自动推导 `method_name=backup_prepare`、`tests/test_backup_prepare.py`。不要默认要求用户手填方法名或文件名。
 - 即使当前阶段上下文不足，也优先沉淀已完成的分析资产。
 - 所有业务子 skill 的阶段性产物都应由 `test-asset-recorder` 统一负责写入 `asset_root`；不要让多个业务 skill 各自直接写同一批资产文件，避免目录结构漂移和并发覆盖。
 - 每次增量落盘后必须同步更新 `context/asset_manifest.json` 和 `context/latest_handoff.md`，让下一跳 skill 可以先从这两个文件回读上下文。
 - 如果本轮输入与旧资产冲突，先输出冲突清单并等待用户确认“保留旧资产/采用本轮输入/另存新分支目录”，禁止直接覆盖旧文件。
+- 如果旧 `context/asset_manifest.json` 里的 `method_full_name` 或 `method_name` 与本轮目标函数全路径及其尾段自动推导值不一致，先输出冲突清单并暂停确认；不要把新产物直接写进旧方法目录。
 
 ## 读取输入
 
 优先收集这些输入：
 
 - `asset_root` 或用户指定目录。
-- 目标方法名或方法全路径。
+- 目标方法全路径。若用户只提供函数全路径，自动从最后一段推导 `method_name` 和默认资产文件名；若用户只给方法短名，先尝试从旧 manifest 的 `method_full_name` 补齐，补不齐或多候选时再暂停确认。
+- 参考测试或目标测试风格是可选输入；未提供时默认按目标方法路径自动搜索候选测试文件/测试类，用户显式提供时作为覆盖信息写入交接摘要或测试资产说明。
 - 本轮阶段来源和下一跳建议，例如来自 orchestrator 的“当前阶段、上游 skill、本轮新增产物摘要、下一步推荐 skill、阻塞项”。
 - 当前已有产物：方法分析、依赖分层、外部接口清单、日志补点方案、日志样本、fixture、测试用例矩阵、风险清单、测试代码。
 - 当前已有设计产物：完整代码调用链分析、场景树、场景树节点/边说明表、SFMEA 分析、错误码/异常输出表、由场景树导出的测试用例矩阵、真实环境用例执行清单。
@@ -49,6 +52,8 @@ description: "将真实业务测试建设过程中的关键中间产物按新流
 - 现有资产目录结构和已有文件，优先先读 `asset_root/context/asset_manifest.json` 和 `asset_root/context/latest_handoff.md`，再按 manifest 中登记的路径回读相关旧资产文件。
 
 ## 默认目录结构
+
+其中 `method_name` 默认由目标函数全路径最后一段自动推导，例如 `app.services.backup.backup.backup_prepare` 推导为 `backup_prepare`；用户通常只需要提供 `asset_root` 和 `method_full_name`，不需要手填下面这些文件名模板。
 
 ```text
 <asset_root>/
@@ -96,7 +101,7 @@ description: "将真实业务测试建设过程中的关键中间产物按新流
 {
   "asset_root": "<asset_root>",
   "method_full_name": "<module.path.method>",
-  "method_name": "<method_name>",
+  "method_name": "<method_name derived from method_full_name>",
   "updated_at": "<ISO-8601>",
   "current_stage": "scenario_designed | trace_planned | fixture_ready | test_generated | partial",
   "next_recommended_skill": "real-biz-test-generator | external-api-trace-planner | real-sample-to-fixture | real-biz-test-generator | none",
@@ -138,12 +143,13 @@ description: "将真实业务测试建设过程中的关键中间产物按新流
 ## 落盘步骤
 
 1. 先读 `asset_root/context/asset_manifest.json`、`asset_root/context/latest_handoff.md` 和本轮涉及的旧资产文件；如果目录首次创建，则先规划 `context/` 与业务资产目录。
-2. 联合比对“本轮用户输入/上游 skill 产物”和“旧 manifest/旧 handoff/旧资产文件”，如果目标方法、场景树结论、patch_target、fixture 映射、DB/Redis 约束等存在冲突，先输出冲突清单并暂停等待用户确认，不要直接覆盖。
-3. 在用户确认无冲突或确认覆盖策略后，按当前阶段选择最小可用文件集，优先增量更新已有文件，不强行把没有内容的目录都补齐。
-4. 把方法分析、依赖分析、日志补点、样本、fixture、场景、风险、测试代码拆分存放，并为每个文件补充用途说明和内容摘要。
-5. 更新 `context/asset_manifest.json`：补齐本轮新增/更新资产路径、当前阶段、下一步推荐 skill、阻塞项、更新时间。
-6. 更新 `context/latest_handoff.md`：写清本轮阶段产出摘要、关键资产路径、冲突处理结论、下一跳建议、待用户补充项。
-7. 明确记录本轮新增内容和仍待补强内容，并把 `asset_manifest.json`、`latest_handoff.md` 路径回传给 orchestrator 或用户。
+2. 先从本轮 `method_full_name` 自动推导 `method_name` 和默认资产文件名；如果旧 manifest 中的 `method_full_name/method_name` 与本轮自动推导值不一致，先按冲突协议暂停确认。
+3. 联合比对“本轮用户输入/上游 skill 产物”和“旧 manifest/旧 handoff/旧资产文件”，如果目标方法、场景树结论、patch_target、fixture 映射、DB/Redis 约束等存在冲突，先输出冲突清单并暂停等待用户确认，不要直接覆盖。
+4. 在用户确认无冲突或确认覆盖策略后，按当前阶段选择最小可用文件集，优先增量更新已有文件，不强行把没有内容的目录都补齐。
+5. 把方法分析、依赖分析、日志补点、样本、fixture、场景、风险、测试代码拆分存放，并为每个文件补充用途说明和内容摘要。
+6. 更新 `context/asset_manifest.json`：补齐本轮新增/更新资产路径、当前阶段、下一步推荐 skill、阻塞项、更新时间。
+7. 更新 `context/latest_handoff.md`：写清本轮阶段产出摘要、关键资产路径、冲突处理结论、下一跳建议、待用户补充项。
+8. 明确记录本轮新增内容和仍待补强内容，并把 `asset_manifest.json`、`latest_handoff.md` 路径回传给 orchestrator 或用户。
 
 ## 文件最低要求
 
