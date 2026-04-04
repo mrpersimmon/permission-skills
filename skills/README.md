@@ -40,7 +40,7 @@
 
 ### `real-biz-test-orchestrator`
 
-用来总控流程，判断当前在哪个阶段、下一步该做什么；如果下一步输入已经足够，应该直接打开对应子 skill 继续执行，而不是只让用户手动切换。对复杂关键方法，要求先有场景树、SFMEA、错误码/异常输出表，再基于场景树导出测试用例。
+用来总控流程，判断当前在哪个阶段、下一步该做什么；如果下一步输入已经足够，应该直接打开对应子 skill 继续执行，而不是只让用户手动切换。对复杂关键方法，要求先有“覆盖入口函数和内部子函数、且每条路径都有结束圆圈”的场景树、SFMEA、错误码/异常输出表，再基于场景树导出测试用例。
 
 ### `external-api-trace-planner`
 
@@ -53,7 +53,7 @@
 
 ### `real-biz-test-generator`
 
-用来先输出场景树、SFMEA、错误码/异常输出表，再从场景树根到叶路径导出测试用例矩阵并生成最终测试代码；强约束 DB 走 `DbBaseTestCase`，Redis 走 `fakeredis`，并且必须断言入参核心实体的状态迁移和关键字段变化。
+用来先输出“带结束圆圈、且递归展开内部子函数调用分支”的场景树、SFMEA、错误码/异常输出表，再从场景树根到结束节点路径导出测试用例矩阵并生成最终测试代码；强约束 DB 走 `DbBaseTestCase`，Redis 走 `fakeredis`，并且必须断言入参核心实体的状态迁移和关键字段变化。
 
 ### `test-asset-recorder`
 
@@ -72,7 +72,7 @@
 参考测试是 `tests.api_ut.app.services.backup.test_backup_prepare.TestBackupPrepare`。
 数据库优先使用 `DbBaseTestCase`，Redis 使用项目现有 `fakeredis`。
 方法签名是 `backup_prepare(task: Task)`，`task` 是核心入参实体，请把 `task` 入口快照和关键字段变更前后快照也纳入 `[API_TRACE]`。
-请对这个复杂关键方法先输出场景树，场景树必须区分实体、检验条件、动作，重点展开异常分支，并补 SFMEA 和错误码/异常输出表；然后基于场景树根到叶路径生成测试用例矩阵。
+请对这个复杂关键方法先输出场景树，场景树必须区分实体、检验条件、动作、结束圆圈；`backup_prepare` 调用的内部子函数/私有方法/service/helper 也要继续展开成子树，不要只画入口函数一层；重点展开异常分支，并补 SFMEA 和错误码/异常输出表；然后基于“根节点到结束圆圈”的路径生成测试用例矩阵。
 请自动接力执行后续子 skill；只有必须等我去真实环境跑任务并回传日志时才暂停。
 ```
 
@@ -102,6 +102,7 @@
 为 `app.services.backup.backup.backup_prepare` 生成真实业务测试代码。
 方法签名是 `backup_prepare(task: Task)`，fixture 里应包含 `task` 初始态和期望终态。
 请先按“实体=矩形、检验条件=菱形、动作=箭头文本”的语义输出场景树，不要画成普通流程图；优先展开异常分支，补 SFMEA 和错误码/异常输出表，再基于场景树根到叶路径导出测试用例矩阵。
+场景树每条路径必须有圆圈结束节点；`backup_prepare` 内部调用的子函数场景也要递归展开，建议用 Mermaid `subgraph 子函数：<func_name>` 标出函数边界。
 要求 DB 使用 `DbBaseTestCase`，Redis 使用 `fakeredis`，外部接口 patch 必须打在真实出站调用模块/函数上而不是主函数 helper wrapper 上，重点断言结果载荷、`task` 状态迁移与关键字段变化、DB 状态、Redis 状态和关键派生值。
 ```
 
