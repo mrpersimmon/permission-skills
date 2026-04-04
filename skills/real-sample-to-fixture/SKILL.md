@@ -1,6 +1,6 @@
 ---
 name: real-sample-to-fixture
-description: "读取用户按测试用例逐条执行真实环境后回传的 `用例ID -> task_id -> 日志区间` 映射、`[API_TRACE] + task_id` 日志、方法入口关键实体快照、实体变更前后快照，以及可用的 DB/Redis 状态样本，保留原始业务字段并做必要归一化后固化为按用例对齐的 fixture 和样本资产。用于用户已经拿到真实日志、想把线上证据转换成可复用测试输入、检查哪些场景树用例还缺样本、或需要给 `real-biz-test-generator` 提供稳定样本时。"
+description: "读取用户按测试用例逐条执行真实环境后回传的“用例ID、task_id、日志区间”映射、`[API_TRACE] + task_id` 日志、方法入口关键实体快照、实体变更前后快照，以及可用的 DB/Redis 状态样本，保留原始业务字段并做必要归一化后固化为按用例对齐的 fixture 和样本资产。用于用户已经拿到真实日志、想把线上证据转换成可复用测试输入、检查哪些场景树用例还缺样本、或需要给 `real-biz-test-generator` 提供稳定样本时。"
 ---
 
 # Real Sample To Fixture
