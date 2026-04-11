@@ -47,7 +47,7 @@ description: "将真实业务测试建设过程中的关键中间产物按新流
 - 参考测试或目标测试风格是可选输入；未提供时默认按目标方法路径自动搜索候选测试文件/测试类，用户显式提供时作为覆盖信息写入交接摘要或测试资产说明。
 - 本轮阶段来源和下一跳建议，例如来自 orchestrator 的“当前阶段、上游 skill、本轮新增产物摘要、下一步推荐 skill、阻塞项”。
 - 当前已有产物：方法分析、依赖分层、外部接口清单、日志补点方案、日志样本、fixture、测试用例矩阵、风险清单、测试代码。
-- 当前已有设计产物：完整代码调用链分析、场景树、场景树节点/边说明表、SFMEA 分析、错误码/异常输出表、由场景树导出的测试用例矩阵、真实环境用例执行清单。
+- 当前已有设计产物：完整代码调用链分析、子函数遍历覆盖台账、场景树、场景树节点/边说明表、SFMEA 分析、错误码/异常输出表、由场景树导出的测试用例矩阵、真实环境用例执行清单。
 - 当前已有真实执行映射：`用例ID -> task_id -> 日志时间范围`、fixture 覆盖核对表。
 - 现有资产目录结构和已有文件，优先先读 `asset_root/context/asset_manifest.json` 和 `asset_root/context/latest_handoff.md`，再按 manifest 中登记的路径回读相关旧资产文件。
 
@@ -108,6 +108,9 @@ description: "将真实业务测试建设过程中的关键中间产物按新流
   "blocking_items": ["<需要用户补充的内容>"],
   "assets": {
     "method_analysis": ["method_analysis/<method_name>.md"],
+    "dependency_analysis": ["dependency_analysis/<method_name>_dependencies.md"],
+    "external_apis": ["dependency_analysis/<method_name>_external_apis.md"],
+    "patch_points": ["dependency_analysis/<method_name>_patch_points.md"],
     "scenario_tree": ["scenarios/<method_name>_scenario_tree.md"],
     "scenario_tree_nodes": ["scenarios/<method_name>_scenario_tree_nodes.md"],
     "branch_coverage_check": ["scenarios/<method_name>_branch_coverage_check.md"],
@@ -157,7 +160,7 @@ description: "将真实业务测试建设过程中的关键中间产物按新流
 - `context/latest_handoff.md`：记录本轮来自哪个上游 skill、完成到哪一阶段、更新了哪些文件、关键资产在哪里、识别到哪些冲突及用户确认结果、下一跳建议、哪些输入还缺；内容面向人读，但字段标题要稳定，便于后续 skill 快速定位。
 - `方法分析文档`：记录方法路径、职责、输入输出、异常、状态变化、副作用。
 - `入参实体说明`：记录方法入口核心实体名称、类型、主键字段、关键状态字段、关键业务字段、哪些字段会被当前方法读取/改写。
-- `依赖分层文档`：记录入口函数调用到的所有项目内业务子函数/私有方法/service/helper/adapter、外部依赖、依赖类型、用途、处理策略，以及哪些子函数已展开进场景树、哪些暂未展开和原因。
+- `依赖分层文档 / 子函数遍历覆盖台账`：记录入口函数调用到的所有项目内业务子函数/私有方法/service/helper/adapter、外部依赖、依赖类型、用途、处理策略，并逐条记录 `caller`、`callee`、`file:line`、`depth`、`是否已读源码`、`是否已并入场景树`、`leaf_type`、`stop_reason`、`对应场景树节点/路径`；这份文档必须证明所有项目内可达子函数都已展开到叶子或合法停止边界，复杂度不是停止理由。
 - `外部接口清单`：记录调用点、接口名、返回、异常、业务影响、采样必要性。
 - `真实环境用例执行清单`：记录每个 `用例ID` 对应的场景树路径、入口实体/DB/Redis 初态准备、触发动作、预期命中的内部子函数和外部接口、执行后必须回传的 `task_id`、日志时间范围、终态实体证据和错误码/异常证据。
 - `日志补点方案`：记录方法入口实体快照、状态变更前后快照、真实外部调用函数/adapter 补点位置、`[API_TRACE]`、`task_id`、字段要求、日志回传要求、“仅新增日志”声明，以及“用例ID -> 必采日志事件 -> real_call_expr/patch_target”的覆盖表。
@@ -180,23 +183,24 @@ description: "将真实业务测试建设过程中的关键中间产物按新流
 
 1. 方法分析
 2. 依赖分层
-3. 场景树
-4. 分支覆盖检查表
-5. 动作失败去向表
-6. SFMEA 与错误码映射
-7. 由场景树导出的测试用例矩阵
-8. 真实环境用例执行清单
-9. 外部接口清单
-10. 日志补点方案
-11. 风险清单
+3. 子函数遍历覆盖台账
+4. 场景树
+5. 分支覆盖检查表
+6. 动作失败去向表
+7. SFMEA 与错误码映射
+8. 由场景树导出的测试用例矩阵
+9. 真实环境用例执行清单
+10. 外部接口清单
+11. 日志补点方案
+12. 风险清单
 
 如果已经拿到真实样本，再追加这些内容：
 
-12. 用例日志映射文档
-13. 样本说明
-14. fixture 设计
-15. fixture 覆盖核对表
-16. 测试代码
+13. 用例日志映射文档
+14. 样本说明
+15. fixture 设计
+16. fixture 覆盖核对表
+17. 测试代码
 
 ## 输出格式
 
