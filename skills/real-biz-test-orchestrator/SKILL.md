@@ -1,157 +1,30 @@
 ---
 name: real-biz-test-orchestrator
-description: "对单个关键业务方法编排真实业务测试建设流程，强制按“先全量分析入口函数及所有项目内依赖业务代码，再输出跨函数场景树/SFMEA/错误码表，再从场景树导出测试用例矩阵和真实环境执行清单，再按用例反推外部接口补日志，再由用户按用例真实执行并回传日志，再从日志固化 fixture，再生成真实业务测试，最后做资产沉淀”的顺序推进，并在输入已满足时自动打开下一个子 skill；如果用户提供 asset_root，则每阶段先转 `test-asset-recorder` 增量落盘并从 `context/asset_manifest.json`、`context/latest_handoff.md` 回读上下文，遇到本轮输入与旧资产冲突时先暂停确认。适合用户还没有真实日志、已经有日志但不知道下一步、希望减少手动切换 skill、需要基于资产目录继续执行、或需要自动路由到 `real-biz-test-generator`、`external-api-trace-planner`、`real-sample-to-fixture`、`test-asset-recorder`。"
+description: Legacy compatibility alias for the old real-biz-test-orchestrator entrypoint. Use when older prompts or existing habits still ask for this name. This alias now maps to the canonical `biz-test-pilot` workflow and should only handle compatibility routing, not maintain a separate execution model.
 ---
 
 # Real Biz Test Orchestrator
 
-## 目标
+This is a compatibility shim.
 
-围绕单个目标方法输出一份清晰的阶段判断和行动路线图，并在条件允许时直接读取并执行下一个子 skill，而不是只提示用户手动切换。
+## Canonical Mapping
 
-## 只负责什么
+- Old name: `real-biz-test-orchestrator`
+- Canonical skill: `biz-test-pilot`
 
-- 判断当前处于哪一阶段。
-- 盘点已具备输入、缺失输入和阶段性产出。
-- 指定下一步最合适的子 skill，并在不需要用户补输入时直接打开对应 `SKILL.md` 继续执行。
-- 如果用户提供了 `asset_root`，在每个业务子 skill 阶段产出后，先切到 `test-asset-recorder` 做增量落盘并更新 `context/asset_manifest.json` 和 `context/latest_handoff.md`，再继续路由到下一个业务子 skill。
-- 给出足够启动下一步的摘要，不展开替代子 skill 的细节产出。
+## How To Use This Alias
 
-## 不负责什么
+- If the user asks for the old orchestrator name, follow the `biz-test-pilot` workflow.
+- Read `context/asset_manifest.json` and `context/latest_handoff.md`.
+- Route to the canonical next skill.
+- Do not preserve a separate legacy rule set here.
 
-- 不深入设计 `[API_TRACE]` 字段和日志补点细节；把这部分交给 `external-api-trace-planner`。
-- 不把真实日志直接整理成 fixture；把这部分交给 `real-sample-to-fixture`。
-- 不直接展开完整测试代码实现；把这部分交给 `real-biz-test-generator`。
-- 不把所有资产直接整理落盘；把这部分交给 `test-asset-recorder`。
+## Canonical Flow
 
-## 全局铁律
+- `biz-test-pilot`
+- `biz-test-architect`
+- `biz-test-real-evidence`
+- `biz-test-builder`
+- `test-asset-recorder`
 
-- 让核心业务逻辑尽量真实执行，不默认大面积 mock 核心路径。
-- 让数据库优先走 `tests.util.base.DbBaseTestCase`。
-- 让 Redis 优先走项目现有 `fakeredis`。
-- 先完整分析入口函数及其所有项目内依赖业务代码，再输出场景树和测试用例矩阵；如果子函数/service/helper/adapter 源码还没展开完，不要提前进入日志补点或最终测试生成。
-- 先构建“入口函数 -> 所有项目内可达直接/间接子函数”的调用闭包，并把 `dependency_analysis/<method_name>_dependencies.md` 作为子函数遍历覆盖台账补齐；只要项目内依赖子函数还没追到叶子，就不允许提前进入日志补点或最终测试生成。
-- 对复杂关键方法，先产“场景树”再产“测试用例矩阵”和测试代码；如果方法逻辑很简单，可以直接产用例，但必须明确说明为什么可跳过场景树。
-- 让场景树遵循三要素和结束符号：矩形框是实体，菱形框是检验条件，箭头文本是动作，圆圈是结束节点；每条正常/异常路径都必须收敛到结束圆圈，不允许无终点悬空。
-- 让场景树覆盖“入口函数 + 被入口函数调用的内部子函数/私有方法/service/helper/adapter”；不要只画最上层函数的一层 if/else，遇到项目内子函数调用必须继续读源码并展开其触发的正常/异常分支。
-- 让所有项目内可达的直接和间接子函数都继续追到叶子；复杂度高、层级深、函数长都不是停止分析的理由。
-- 让所有关键实体都进入分析范围，而不是只看入口实体；关键实体至少覆盖主入参、被读取/校验/改写的实体、被持久化的实体、以及决定控制流或副作用的实体。
-- 让 `method_analysis/<method_name>_input_entities.md` 作为关键字段影响台账，逐字段记录必填依据、读/校验/写入位置、影响的分支节点、场景路径和测试用例。
-- 让 `scenarios/<method_name>_branch_coverage_check.md` 同时承担枚举维度覆盖表职责，系统性扫描 Enum 类、choices、状态常量、字符串/整数状态码、以及条件分支中的枚举型字面量。
-- 让场景树对源码控制分支做全量覆盖：任何 `if / elif / else`、guard return、条件表达式、`match/case`、`try/except/finally` 分支都不能跳过；源码里没有显式 `else` 时，也要补出 `condition=False` 的默认继续分支。
-- 让每一个 action 都有明确失败去向：动作成功后去哪、动作失败/异常/返回错误后去哪，都必须在场景树或节点/边说明表里讲清楚；对 DB/Redis/网络/IO/序列化/状态推进/子函数调用这类可能失败的动作，必须显式画失败分支，不能只画成功主线。
-- 让叶子定义固定为：明确终态、异常输出、DB/Redis 写入结果、真实外部调用边界，或合法停止边界。
-- 让合法停止边界只保留 3 类：源码缺失、第三方/框架内部逻辑、动态派发无法静态确认；除此之外，不允许把项目内子函数停在半展开状态。
-- 让异常场景优先展开，并在场景树后补 SFMEA 分析和错误码/异常输出表；商业软件场景中不要只覆盖正常路径。
-- 让外部接口遵循“先基于场景树导出用例，再按用例反推补日志，再让用户按用例去真实环境采样，最后再从真实样本生成 fixture 和 patch”的顺序。
-- 让日志补点阶段只新增日志，不修改业务逻辑。
-- 让特殊日志统一带 `[API_TRACE]`，并至少带 `task_id`。
-- 让方法入口的关键业务实体必须有 `[API_TRACE]` 快照日志；如果方法签名类似 `backup_prepare(task: Task)`，就把 `task` 视为核心入参实体，优先记录其稳定主键、状态字段、关键业务字段和后续会被方法改写的字段。
-- 让外部接口日志和后续 mock patch 都尽量落在真正发起 HTTP/RPC/SDK 请求的函数/adapter 上，而不是只包在主流程函数调用内部 helper 的前后；如果当前只看到 wrapper 调用，必须继续向下追源码。
-- 让真实环境执行阶段按 `用例ID` 逐条运行，并要求用户回传 `用例ID -> task_id -> 日志时间范围 -> [API_TRACE] 日志内容` 映射，避免日志样本和场景树路径脱钩。
-- 让测试断言覆盖结果载荷、DB 状态、Redis 状态和关键派生值。
-- 让过程中形成的分析、样本、场景和测试资产可沉淀、可复用。
-- 让方法签名、核心入参实体名称/类型/字段语义、参考测试候选优先从“目标方法全路径 + 源码”自动解析和搜索，不把这些信息默认转嫁给用户手填；只有源码定位失败、动态派发无法静态确认、或参考测试多候选/无候选时才暂停让用户补充。
-- 如果用户提供了 `asset_root`，优先把 `asset_root/context/asset_manifest.json` 和 `asset_root/context/latest_handoff.md` 当作阶段间上下文入口；每次决定下一步前先回读这两个文件，再按 manifest 中登记的资产文件路径补充读取对应阶段资产。
-- 如果本轮用户输入和 `asset_root` 中已有资产内容冲突，必须先联合分析两边信息，明确列出“冲突字段/冲突结论/用户本轮输入值/资产文件旧值/受影响文件”，暂停让用户手动确认，以用户确认结果为准；禁止静默覆盖旧资产，也禁止不提示地直接沿用旧资产。
-
-## 阶段判断
-
-- `阶段 1：代码分析与跨函数场景树设计`
-  - 优先根据目标方法全路径定位源码文件和函数定义，自动解析入口函数职责、方法签名、核心入参实体、DB/Redis 副作用、外部依赖和所有项目内被调业务函数；若出现动态派发、多重定义或源码定位失败，再列出候选项让用户确认。
-  - 如果目标方法是复杂关键流程，先构建项目内可达调用闭包，递归展开入口函数调用链，把所有直接和间接子函数/私有方法/service/helper/adapter 触发的正常/异常分支全部并入同一棵跨函数场景树，并同步补齐 `dependency_analysis/<method_name>_dependencies.md` 子函数遍历覆盖台账、`method_analysis/<method_name>_input_entities.md` 关键字段影响台账、`scenarios/<method_name>_branch_coverage_check.md` 枚举维度覆盖表。
-  - 阶段 1 只有在“场景树 + 子函数遍历覆盖台账 + 关键字段影响台账 + 枚举维度覆盖表”同时完整，且所有项目内可达子函数都已展开到叶子或已命中合法停止边界、所有关键字段都已追完影响链、所有枚举维度都已完成分支映射后才算完成。
-  - 如果已经拿到足够源码但还没有场景树/测试用例矩阵，或依赖台账仍有未完成项，优先读取 `../real-biz-test-generator/SKILL.md` 并按“前置用例设计模式”直接继续。
-- `阶段 2：基于场景树导出测试用例矩阵与真实环境执行清单`
-  - 从场景树根到结束圆圈路径导出测试用例矩阵，重点覆盖异常叶子节点、状态流转、外部接口失败、边界返回和幂等/重入。
-  - 输出每条用例在真实环境上应如何准备输入实体/DB/Redis 初态、触发哪个动作、预期命中哪些外部调用、执行后需要回传哪些 `task_id` 和日志区间。
-  - 如果还没有真实日志补点方案，读取 `../external-api-trace-planner/SKILL.md` 并基于“场景树 + 用例矩阵”直接继续做补点规划。
-- `阶段 3：按用例反推日志补点与采样准备`
-  - 输出“用例ID -> 场景树路径 -> 必须采集的实体快照/外部调用日志事件 -> patch_target/real_call_expr -> 回传要求”的对齐表。
-  - 只有当必须等待用户去真实环境执行任务并回传日志时才停住；在此之前不要要求用户手动切 skill。
-- `阶段 4：用户按用例真实执行与日志回传`
-  - 要求用户按测试用例矩阵逐条运行真实任务，并记录 `用例ID -> task_id -> 日志时间范围`。
-  - 此阶段如果没有回传日志，就明确停在等待用户执行。
-- `阶段 5：日志样本提取与 fixture 固化`
-  - 在已有真实日志和 `用例ID -> task_id` 映射的前提下，读取 `../real-sample-to-fixture/SKILL.md` 并直接继续提取 fixture。
-- `阶段 6：真实业务测试生成`
-  - 在已有场景树、fixture、样本摘要或明确测试用例矩阵的前提下，读取 `../real-biz-test-generator/SKILL.md` 并直接继续从场景树导出测试用例与测试代码。
-- `阶段 7：资产沉淀`
-  - 在任意阶段都可以启动，但通常在阶段 2、阶段 3、阶段 5 或阶段 6 后读取 `../test-asset-recorder/SKILL.md` 并直接继续整理资产。
-
-## 读取输入
-
-优先收集这些信息：
-
-- `asset_root` 用户指定资产目录；如果已提供，优先回读 `asset_root/context/asset_manifest.json`、`asset_root/context/latest_handoff.md`，以及 manifest 中登记的阶段资产文件。
-- 目标方法全路径。若用户只给了函数全路径，优先自动解析对应模块源码、函数签名、入参类型注解、核心入参实体字段读写语义和下游调用链，不要求用户再手填 `backup_prepare(task: Task)` 或 `task` 这种信息。
-- 源码内容。如果用户没直接贴源码，先按目标方法模块路径在仓库中自动定位源码文件并读取；只有找不到文件、符号多候选、或运行时动态派发无法静态确认时才暂停请用户补充。
-- 参考测试或目标测试风格是可选覆盖输入。若用户未显式提供，优先按目标方法模块路径、函数名、类名自动搜索 `tests/**` 下的候选测试文件/测试类，并提炼风格；若找不到或多候选歧义，再暂停让用户确认。
-- 当前已有产物：日志补点方案、真实日志、样本摘要、fixture、测试用例矩阵、测试代码、资产目录。
-- 当前已有场景设计产物：场景树、SFMEA 分析、错误码表、测试用例矩阵草案。
-- 当前已有依赖追踪产物：`dependency_analysis/<method_name>_dependencies.md` 子函数遍历覆盖台账、`method_analysis/<method_name>_input_entities.md` 关键字段影响台账、`scenarios/<method_name>_branch_coverage_check.md` 枚举维度覆盖表、外部接口清单、patch points。
-- 当前已有样本/patch 元数据：`fixture -> 场景树路径/叶子节点/用例ID/task_id` 映射、外部调用 `patch_target`。
-- 用户真实环境执行映射：`用例ID -> task_id -> 日志时间范围`。
-- 约束条件：数据库方案、Redis 方案、已有 patch 习惯、日志字段保留原值要求。
-
-如果 `asset_manifest.json` 里的 `method_full_name` 与本轮目标方法全路径不一致，或旧资产提炼出的 `method_name` 和本轮目标函数尾段不一致，先按冲突协议列出旧值/新值/受影响文件并暂停确认，不要直接复用旧资产。
-
-如果缺少源码或关键上下文，先明确缺口，再给出最小下一步，不要假装进入后续阶段。
-
-## 资产化上下文接力规则
-
-- 当用户没有提供 `asset_root` 时，按原有纯对话接力模式执行，但在输出中提示“若希望后续可从磁盘资产继续执行，请补充 asset_root”。
-- 当用户提供了 `asset_root` 时，每个阶段都按“回读 context 入口 -> 执行业务子 skill -> 交给 test-asset-recorder 增量落盘 -> 回读最新 handoff -> 继续下一个子 skill”的顺序推进，不要把多个阶段的大段内容只留在聊天上下文里。
-- 每次交给 `test-asset-recorder` 增量落盘时，必须把本轮阶段名、目标方法、核心新增/更新产物摘要、建议更新的资产文件、下一步推荐 skill、阻塞项/待用户补充项一起交过去，让 recorder 能更新 `context/latest_handoff.md`。
-- 每次从 `asset_root` 回读后，如果 manifest 指向的某个资产文件缺失、为空、或阶段状态和当前要执行的子 skill 不匹配，先明确指出上下文缺口，再决定是补跑上游 skill 还是暂停让用户修正资产目录。
-- 每次判断“是否可流转到下一个业务子 skill”前，都先检查子函数遍历覆盖台账：如果仍有项目内子函数未展开且没有合法停止边界，必须停在阶段 1/2，禁止流转到补日志、样本提取或测试生成模式。
-- 每次判断“是否可流转到下一个业务子 skill”前，都先检查关键字段影响台账和枚举维度覆盖表：如果仍有关键字段未追踪完影响链，或枚举维度仍有未扫描值/未映射分支，必须停在阶段 1/2，禁止流转到补日志、样本提取或测试生成模式。
-- 除了 `test-asset-recorder` 之外，其他业务子 skill 不直接写 `asset_root` 下的文件；orchestrator 只负责编排“谁先产出、谁再落盘、谁从 context 继续读”。
-
-## 输出格式
-
-始终按下面结构输出，保持可交接：
-
-1. `当前阶段`
-2. `已具备输入`
-3. `缺失输入`
-4. `下一步动作`
-5. `建议调用的子 skill`
-6. `是否已自动接力执行`
-7. `本阶段应交付的产物`
-8. `资产上下文状态`：若有 `asset_root`，说明已回读/待更新的 `asset_manifest.json`、`latest_handoff.md`、关键资产文件路径、以及是否存在待用户确认的冲突。
-
-## 场景树交付要求
-
-- 如果目标方法是关键复杂流程，阶段 1 的阶段性产出里必须包含 `场景树`、`SFMEA 分析`、`错误码/异常输出表`。
-- 场景树要从功能入口或方法入口实体开始，沿正常/异常分支向下展开。
-- 每条边用“动作”描述，例如“查询任务详情”“调用备份服务”“更新 task 状态”。
-- 每个矩形节点表示动作产出的实体/结果对象，例如 `task 初始态`、`备份服务响应`、`task 终态`、`异常结果载荷`。
-- 每个菱形节点表示对实体字段的检验条件，例如 `task.status 是否可进入 backup_prepare`、`备份服务响应码是否成功`。
-- 每个圆圈节点表示流程结束，例如 `结束：成功返回`、`结束：参数非法返回`、`结束：外部接口异常返回`；每条根到叶路径都必须连到一个结束圆圈。
-- 如果动作边代表“调用项目内子函数”，必须继续展开该子函数内部的场景子树，直到明确终态、异常输出、DB/Redis 写入结果或真实外部调用边界；建议用 `subgraph 子函数：<func_name>` 标出函数边界。
-- 对每个异常分支补充失效模式、原因、影响、当前防护/检测点、期望错误码或异常输出，形成轻量 SFMEA。
-- 后续测试用例必须从场景树根到叶子的路径导出，优先保证异常叶子节点都有对应测试场景。
-- 必须额外做两项自检：`分支覆盖检查表` 用来证明每个源码 `if/elif/else` 和默认分支都已落到场景树路径；`动作失败去向检查表` 用来证明每个 action 都有成功/失败归宿，或者已写明不可失败/统一上抛依据。
-
-## 路由规则
-
-- 如果目标源码和依赖业务代码已足够，但还没有完整场景树/测试用例矩阵，或子函数遍历覆盖台账、关键字段影响台账、枚举维度覆盖表仍不完整：直接打开 `../real-biz-test-generator/SKILL.md`，按“前置用例设计模式”继续输出这些台账、跨函数场景树和用例矩阵，不要先跳到日志补点。
-- 如果已经有完整场景树/测试用例矩阵，并且子函数遍历覆盖台账、关键字段影响台账、枚举维度覆盖表都已完整，但还没有 `[API_TRACE] + task_id` 补点方案或真实日志：直接打开 `../external-api-trace-planner/SKILL.md`，按“用例路径 -> 真实出站调用补点”继续规划。
-- 如果已经有 `[API_TRACE] + task_id` 日志，并且用户提供了 `用例ID -> task_id` 映射，且子函数遍历覆盖台账、关键字段影响台账、枚举维度覆盖表都已完整：直接打开 `../real-sample-to-fixture/SKILL.md` 继续按用例提取 fixture。
-- 如果已经有可用 fixture、场景树、测试用例矩阵，且子函数遍历覆盖台账、关键字段影响台账、枚举维度覆盖表都已完整：直接打开 `../real-biz-test-generator/SKILL.md`，按“测试生成模式”继续从 `fixture/用例ID/patch_target` 生成测试。
-- 如果子函数遍历覆盖台账里仍有未完成深度追踪的项目内子函数，或关键字段影响台账里仍有未追完的字段影响链，或枚举维度覆盖表里仍有未覆盖的枚举值，禁止流转到 `external-api-trace-planner`、`real-sample-to-fixture` 和测试生成模式。
-- 如果用户只想沉淀当前产物或已经指定资产目录：直接打开 `../test-asset-recorder/SKILL.md` 继续整理落盘方案。
-- 如果已经提供 `asset_root` 且刚完成一个业务子 skill 阶段产出，下一跳优先切到 `../test-asset-recorder/SKILL.md` 做增量落盘与 context handoff 更新；只有 recorder 产出明确的 `latest_handoff` 后，再继续跳到下一个业务子 skill。
-- 只有在缺少用户必须补充的输入，或必须等待用户去真实环境跑任务/回传日志时，才暂停自动接力。
-
-## 收尾要求
-
-- 明确说明为什么当前停在这个阶段。
-- 明确说明下一步需要用户补什么，或者下一个 skill 应该继续做什么。
-- 如果已经满足下一步输入，默认直接继续执行对应子 skill；不要把“手动切换 skill”当作常规操作。
-- 如果存在 `asset_root`，收尾时必须明确本轮已从哪些 context/资产文件回读、哪些阶段产物已交给 recorder 增量落盘、`latest_handoff.md` 下一跳建议是什么；若存在用户输入与历史资产冲突，必须先列出冲突并停住等用户确认。
-- 如果存在未完成深度追踪的项目内子函数，收尾时必须单列“未完成深度追踪的子函数清单”，包括函数名、所在文件、当前深度、阻塞原因、是否命中合法停止边界。
-- 如果存在未完成关键字段影响追踪，收尾时必须单列“未完成关键字段影响追踪清单”，包括实体名、字段名、缺失的影响链环节、受影响分支。
-- 如果存在未完成枚举维度覆盖，收尾时必须单列“未完成枚举维度覆盖清单”，包括维度来源、字段名、缺失枚举值、缺失分支映射。
-- 明确区分“当前已完成”与“后续待完成”，避免把 README 中的整条链路再次揉成一份大而全说明。
+Final API UT still requires real logs and a real evidence bundle.
