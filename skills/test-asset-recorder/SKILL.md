@@ -47,7 +47,7 @@ description: "将真实业务测试建设过程中的关键中间产物按新流
 - 参考测试或目标测试风格是可选输入；未提供时默认按目标方法路径自动搜索候选测试文件/测试类，用户显式提供时作为覆盖信息写入交接摘要或测试资产说明。
 - 本轮阶段来源和下一跳建议，例如来自 orchestrator 的“当前阶段、上游 skill、本轮新增产物摘要、下一步推荐 skill、阻塞项”。
 - 当前已有产物：方法分析、依赖分层、外部接口清单、日志补点方案、日志样本、fixture、测试用例矩阵、风险清单、测试代码。
-- 当前已有设计产物：完整代码调用链分析、子函数遍历覆盖台账、场景树、场景树节点/边说明表、SFMEA 分析、错误码/异常输出表、由场景树导出的测试用例矩阵、真实环境用例执行清单。
+- 当前已有设计产物：完整代码调用链分析、子函数遍历覆盖台账、关键字段影响台账、枚举维度覆盖表、场景树、场景树节点/边说明表、SFMEA 分析、错误码/异常输出表、由场景树导出的测试用例矩阵、真实环境用例执行清单。
 - 当前已有真实执行映射：`用例ID -> task_id -> 日志时间范围`、fixture 覆盖核对表。
 - 现有资产目录结构和已有文件，优先先读 `asset_root/context/asset_manifest.json` 和 `asset_root/context/latest_handoff.md`，再按 manifest 中登记的路径回读相关旧资产文件。
 
@@ -108,6 +108,7 @@ description: "将真实业务测试建设过程中的关键中间产物按新流
   "blocking_items": ["<需要用户补充的内容>"],
   "assets": {
     "method_analysis": ["method_analysis/<method_name>.md"],
+    "input_entities": ["method_analysis/<method_name>_input_entities.md"],
     "dependency_analysis": ["dependency_analysis/<method_name>_dependencies.md"],
     "external_apis": ["dependency_analysis/<method_name>_external_apis.md"],
     "patch_points": ["dependency_analysis/<method_name>_patch_points.md"],
@@ -159,7 +160,7 @@ description: "将真实业务测试建设过程中的关键中间产物按新流
 - `context/asset_manifest.json`：记录 `asset_root`、目标方法、当前阶段、下一步推荐 skill、阻塞项、更新时间、各类资产文件路径索引、可选的文件状态摘要；路径优先使用相对 `asset_root` 的稳定路径，方便后续 skill 直接回读。
 - `context/latest_handoff.md`：记录本轮来自哪个上游 skill、完成到哪一阶段、更新了哪些文件、关键资产在哪里、识别到哪些冲突及用户确认结果、下一跳建议、哪些输入还缺；内容面向人读，但字段标题要稳定，便于后续 skill 快速定位。
 - `方法分析文档`：记录方法路径、职责、输入输出、异常、状态变化、副作用。
-- `入参实体说明`：记录方法入口核心实体名称、类型、主键字段、关键状态字段、关键业务字段、哪些字段会被当前方法读取/改写。
+- `入参实体说明 / 关键字段影响台账`：记录所有关键实体，而不是只记录入口实体；逐实体、逐字段记录 `entity_name`、`field_name`、`required_basis`、`field_source`、`read_sites`、`validate_sites`、`write_sites`、`affected_branch_nodes`、`affected_scenario_paths`、`affected_test_case_ids`，用于证明必填字段和关键字段的影响链已被追完整。
 - `依赖分层文档 / 子函数遍历覆盖台账`：记录入口函数调用到的所有项目内业务子函数/私有方法/service/helper/adapter、外部依赖、依赖类型、用途、处理策略，并逐条记录 `caller`、`callee`、`file:line`、`depth`、`是否已读源码`、`是否已并入场景树`、`leaf_type`、`stop_reason`、`对应场景树节点/路径`；这份文档必须证明所有项目内可达子函数都已展开到叶子或合法停止边界，复杂度不是停止理由。
 - `外部接口清单`：记录调用点、接口名、返回、异常、业务影响、采样必要性。
 - `真实环境用例执行清单`：记录每个 `用例ID` 对应的场景树路径、入口实体/DB/Redis 初态准备、触发动作、预期命中的内部子函数和外部接口、执行后必须回传的 `task_id`、日志时间范围、终态实体证据和错误码/异常证据。
@@ -169,7 +170,7 @@ description: "将真实业务测试建设过程中的关键中间产物按新流
 - `fixture 与场景树映射`：记录每份 fixture 对应的 `scenario_tree_path`、`scenario_leaf_node`、`test_case_id`、`task_id`、`log_time_range`，以及外部调用 mock 的 `patch_target`。
 - `场景树文档`：记录从功能/方法入口开始的跨函数场景树，严格区分实体、检验条件、动作、结束圆圈；如果场景树包含内部子函数/私有方法/service/helper/adapter 子图，保存 Mermaid `subgraph` 结构和父子函数调用连线。
 - `场景树节点/边说明表`：记录节点ID、节点类型、所属函数/子图、是否结束节点、关键字段或校验表达式、入边动作、出边动作、正常/异常属性、关联错误码/异常输出、分支完备性说明、动作失败去向说明、未展开函数及原因。
-- `分支覆盖检查表`：逐个列出源码里的 `if / elif / else`、隐式默认分支、guard return、条件表达式、`match/case`、`try/except/finally`，记录所属函数、源码分支条件、对应场景树节点/路径、对应用例ID、是否已覆盖、未覆盖原因；任何分支不能被“认为不重要”而省略。
+- `分支覆盖检查表 / 枚举维度覆盖表`：逐个列出源码里的 `if / elif / else`、隐式默认分支、guard return、条件表达式、`match/case`、`try/except/finally`，记录所属函数、源码分支条件、对应场景树节点/路径、对应用例ID、是否已覆盖、未覆盖原因；同时系统性记录所有枚举态来源，包括 Enum、choices、状态常量、字符串/整数状态码、条件分支中的枚举型字面量，并逐值记录 `dimension_source`、`field_name`、`enum_value`、`declaration_site`、`compare_sites`、`affected_branch_nodes`、`affected_scenario_paths`、`affected_test_case_ids`、`default_or_unknown_branch`。任何枚举维度和值不能被省略。
 - `动作失败去向表`：逐个列出场景树里的 action，记录动作名称、所属函数、输入实体、输出实体、成功去向、失败/异常去向、失败类型/错误码、对应 SFMEA 行和用例ID；如果某个动作无显式失败分支，必须写明不可失败依据或统一上抛归属。
 - `SFMEA 文档`：面向异常叶子节点记录失效模式、原因、影响、当前检测/防护点、期望错误码/异常输出、建议用例ID。
 - `错误码映射文档`：记录异常场景、触发条件、代码实际返回/抛出的错误码或异常、期望测试断言。
@@ -182,25 +183,26 @@ description: "将真实业务测试建设过程中的关键中间产物按新流
 如果阶段不完整，优先记录这些内容：
 
 1. 方法分析
-2. 依赖分层
-3. 子函数遍历覆盖台账
-4. 场景树
-5. 分支覆盖检查表
-6. 动作失败去向表
-7. SFMEA 与错误码映射
-8. 由场景树导出的测试用例矩阵
-9. 真实环境用例执行清单
-10. 外部接口清单
-11. 日志补点方案
-12. 风险清单
+2. 关键字段影响台账
+3. 依赖分层
+4. 子函数遍历覆盖台账
+5. 场景树
+6. 分支覆盖检查表 / 枚举维度覆盖表
+7. 动作失败去向表
+8. SFMEA 与错误码映射
+9. 由场景树导出的测试用例矩阵
+10. 真实环境用例执行清单
+11. 外部接口清单
+12. 日志补点方案
+13. 风险清单
 
 如果已经拿到真实样本，再追加这些内容：
 
-13. 用例日志映射文档
-14. 样本说明
-15. fixture 设计
-16. fixture 覆盖核对表
-17. 测试代码
+14. 用例日志映射文档
+15. 样本说明
+16. fixture 设计
+17. fixture 覆盖核对表
+18. 测试代码
 
 ## 输出格式
 
