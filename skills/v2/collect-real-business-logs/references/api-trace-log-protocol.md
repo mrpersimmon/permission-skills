@@ -1,6 +1,6 @@
 # API Trace Log Protocol
 
-适用条件：需要设计或解释 `[API_TRACE] + task_id` 日志补点和真实执行回传。
+适用条件：需要设计 `[API_TRACE] + task_id` 日志补点、真实执行回传格式，或把日志采集结果交给 fixture 生成阶段。
 
 ## 原则
 
@@ -76,3 +76,13 @@ task_id: <task-id>
 ```
 
 如果缺少 `task_id` 或用例 ID，不能进入 fixture 生成阶段。
+
+## 交接给 fixture 生成阶段
+
+输出：
+
+- 日志补点方案路径或摘要。
+- `case_id`、`task_id` 和日志区间回传要求。
+- `patch_target` 和 `real_call_expr`。
+- 必须采集的 `[API_TRACE]` 事件列表。
+- 仍需补采的日志或状态样本。

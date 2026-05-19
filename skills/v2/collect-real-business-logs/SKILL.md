@@ -47,9 +47,7 @@ description: "基于阶段 1 合并分析文档设计真实业务日志采集方
 
 ## 条件引用
 
-- 需要阶段输入输出契约时，读取 [../references/workflow-contract.md](../references/workflow-contract.md)。
-- 需要日志事件字段或回传格式时，读取 [../references/api-trace-log-protocol.md](../references/api-trace-log-protocol.md)。
-- 需要建议落盘或交接下一阶段时，读取 [../references/asset-handoff.md](../references/asset-handoff.md)。
+- 需要日志事件字段、补点格式、真实执行回传格式或阶段交接字段时，读取 [references/api-trace-log-protocol.md](references/api-trace-log-protocol.md)。
 
 ## 禁止事项
 

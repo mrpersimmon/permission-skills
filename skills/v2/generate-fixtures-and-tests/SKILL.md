@@ -47,9 +47,7 @@ description: "基于真实业务日志、task_id、日志区间和状态样本�
 
 ## 条件引用
 
-- 需要阶段输入输出契约时，读取 [../references/workflow-contract.md](../references/workflow-contract.md)。
-- 需要解析日志事件字段时，读取 [../references/api-trace-log-protocol.md](../references/api-trace-log-protocol.md)。
-- 需要建议落盘或最终交接时，读取 [../references/asset-handoff.md](../references/asset-handoff.md)。
+- 需要 fixture 归一化规则、日志字段含义、测试生成契约或最终交接字段时，读取 [references/fixture-test-contract.md](references/fixture-test-contract.md)。
 
 ## 禁止事项
 

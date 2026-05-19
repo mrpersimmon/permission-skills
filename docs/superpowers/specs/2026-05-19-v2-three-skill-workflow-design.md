@@ -27,26 +27,28 @@
 
 ## 架构
 
-采用 3 个核心 skill 加少量共享 reference：
+采用 3 个自包含 skill。每个 skill 只引用自己目录内的 `references/`，避免跨 skill 目录依赖：
 
 ```text
 skills/v2/
 ├── analyze-code-test-assets/
 │   ├── SKILL.md
-│   └── agents/openai.yaml
+│   ├── agents/openai.yaml
+│   └── references/
+│       └── analysis-document-contract.md
 ├── collect-real-business-logs/
 │   ├── SKILL.md
-│   └── agents/openai.yaml
-├── generate-fixtures-and-tests/
-│   ├── SKILL.md
-│   └── agents/openai.yaml
-└── references/
-    ├── workflow-contract.md
-    ├── api-trace-log-protocol.md
-    └── asset-handoff.md
+│   ├── agents/openai.yaml
+│   └── references/
+│       └── api-trace-log-protocol.md
+└── generate-fixtures-and-tests/
+    ├── SKILL.md
+    ├── agents/openai.yaml
+    └── references/
+        └── fixture-test-contract.md
 ```
 
-`SKILL.md` 只保留执行角色卡；跨阶段契约和日志协议放入 `references/`，由 skill 按需读取。
+`SKILL.md` 只保留执行角色卡；细节协议放入该 skill 自己的 `references/`。不要使用 `skills/v2/references/` 这种不属于任何 skill 的共享目录。
 
 ## 三个 Skill
 
@@ -135,17 +137,17 @@ skills/v2/
 
 ## 共享 Reference
 
-### workflow-contract.md
+### analyze-code-test-assets/references/analysis-document-contract.md
 
-定义三个阶段之间的输入输出契约，包括每阶段必须交给下一阶段的最小字段。
+定义阶段 1 合并分析文档结构、PlantUML 骨架和交接给日志采集阶段的字段。
 
-### api-trace-log-protocol.md
+### collect-real-business-logs/references/api-trace-log-protocol.md
 
-定义 `[API_TRACE] + task_id` 日志事件、必填字段、推荐事件名和回传格式。
+定义 `[API_TRACE] + task_id` 日志事件、必填字段、推荐事件名、回传格式和交接给 fixture 生成阶段的字段。
 
-### asset-handoff.md
+### generate-fixtures-and-tests/references/fixture-test-contract.md
 
-定义阶段产物如何交接。v2 不再设置独立 recorder skill，业务 skill 只输出清晰的落盘摘要或 handoff 摘要。
+定义 fixture 归一化规则、日志事件含义、测试生成契约和最终交接字段。
 
 ## 数据流
 
@@ -181,7 +183,8 @@ skills/v2/
   - `Do not`
 - 每个 `SKILL.md` 保持短小，目标少于 90 行。
 - 只写当前 skill 的职责，不解释其他 skill 的完整实现。
-- 共享规则只在 `references/` 中定义一次。
+- 每个 skill 的 reference 必须属于该 skill 目录本身。
+- 不创建 `skills/v2/references/` 这种无 owner 的共享 reference 目录。
 - frontmatter 只包含 `name` 和 `description`。
 - `analyze-code-test-assets` 明确要求阶段 1 使用 PlantUML 图，不使用表格作为核心表达。
 

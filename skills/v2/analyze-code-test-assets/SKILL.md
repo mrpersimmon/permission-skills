@@ -44,8 +44,7 @@ description: "基于目标函数和原始业务代码生成真实业务测试分
 
 ## 条件引用
 
-- 需要阶段契约或合并文档骨架时，读取 [../references/workflow-contract.md](../references/workflow-contract.md)。
-- 需要建议落盘或交接下一阶段时，读取 [../references/asset-handoff.md](../references/asset-handoff.md)。
+- 需要合并分析文档骨架、PlantUML 示例或阶段交接字段时，读取 [references/analysis-document-contract.md](references/analysis-document-contract.md)。
 
 ## 禁止事项
 
