@@ -1,0 +1,4 @@
+interface:
+  display_name: "代码分析资产"
+  short_description: "从原始代码生成 PlantUML 驱动的单一合并分析资产文档"
+  default_prompt: "Use $analyze-code-test-assets 基于目标函数生成一个 PlantUML 驱动的合并分析文档。"
